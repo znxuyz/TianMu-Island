@@ -2,6 +2,7 @@ using System.IO;
 using System.Net;
 using System.Text.Json;
 using TianMu.Modules.Wendao.Ai;
+using TianMu.Modules.Wendao.Gazette;
 using TianMu.Modules.Wendao.Store;
 using TianMu.Modules.Wendao.Views;
 using TianMu.Modules.Wendao.Web;
@@ -311,6 +312,50 @@ public class WendaoTests
     [Fact]
     public void Keycap_emoji_numbers_are_tidied() =>
         Assert.Equal("5. 下一步", Markdown.Tidy("5\uFE0F\u20E3 下一步"));
+
+    [Fact]
+    public void News_rss_is_parsed_into_titles_and_sources_without_duplicates()
+    {
+        const string xml = """
+            <rss version="2.0"><channel>
+              <item><title>台積電法說會釋利多 - 經濟日報</title><link>https://news.google.com/a</link><pubDate>Mon, 30 Nov 2026 01:00:00 GMT</pubDate><source url="https://money.udn.com">經濟日報</source></item>
+              <item><title>台積電法說會釋利多 - 中央社</title><link>https://news.google.com/b</link><source url="https://cna.com.tw">中央社</source></item>
+              <item><title>颱風最新動態 - 公視新聞網</title><link>https://news.google.com/c</link></item>
+            </channel></rss>
+            """;
+        var list = NewsFeed.Parse("台灣", xml, 10);
+        Assert.Equal(2, list.Count);                                   // 同一則新聞只留一則
+        Assert.Equal("台積電法說會釋利多", list[0].Title);
+        Assert.Equal("經濟日報", list[0].Source);
+        Assert.Equal(new DateTime(2026, 11, 30, 1, 0, 0, DateTimeKind.Utc).ToLocalTime(), list[0].Published);
+        Assert.Equal("公視新聞網", list[1].Source);                      // 沒有 source 時從標題拆
+        Assert.Single(NewsFeed.Parse("台灣", xml, 1));
+        Assert.Contains("when%3A1d", NewsFeed.FeedUrl("AI"));
+        Assert.Contains("ceid=TW", NewsFeed.FeedUrl("AI"));
+    }
+
+    [Fact]
+    public void Gazette_schedule_and_prompt()
+    {
+        var s = new GazetteSettings { Time = "08:30", Topics = ["台股"] };
+        Assert.False(s.IsDue(new DateTime(2026, 11, 30, 8, 0, 0)));
+        Assert.True(s.IsDue(new DateTime(2026, 11, 30, 9, 15, 0)));
+        s.LastDate = "2026-11-30";
+        Assert.False(s.IsDue(new DateTime(2026, 11, 30, 22, 0, 0)));   // 今天播過了
+        Assert.True(s.IsDue(new DateTime(2026, 12, 1, 8, 31, 0)));
+        s.Enabled = false;
+        Assert.False(s.IsDue(new DateTime(2026, 12, 1, 9, 0, 0)));
+
+        Assert.Equal("07:05", GazetteSettings.NormalizeTime("7：05"));
+        Assert.Equal("21:30", GazetteSettings.NormalizeTime("2130"));
+        Assert.Null(GazetteSettings.NormalizeTime("25:00"));
+
+        var heads = new[] { new Headline("台股", "加權指數漲 200 點", "經濟日報", "x", null), new Headline("AI", "新模型發表", "", "y", null) };
+        string prompt = GazetteService.Prompt(heads);
+        Assert.Contains("【台股】", prompt);
+        Assert.Contains("- 加權指數漲 200 點（經濟日報）", prompt);
+        Assert.Contains("## AI", GazetteService.Plain(heads));
+    }
 }
 
 internal static class TestFluent
