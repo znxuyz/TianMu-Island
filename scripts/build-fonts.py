@@ -8,6 +8,7 @@
 用法（在專案根目錄）：
     python scripts/build-fonts.py          # 重新產生字型
     python scripts/build-fonts.py --check  # 只檢查是否有字缺漏（CI 使用，需要 fonttools）
+    （煉製也需要 fonttools：字太多時 Google 會回傳整套字型，改在本機裁切）
 
 新增介面文字後若宋體缺字，重新執行一次即可。
 字型授權：SIL Open Font License 1.1（見 src/TianMu.Island/Assets/Fonts/OFL.txt）。
@@ -64,6 +65,24 @@ def fetch(weight: int, text: str) -> bytes:
     return urllib.request.urlopen(match.group(1), timeout=120).read()
 
 
+def subset_locally(data: bytes, text: str) -> bytes:
+    import io
+    from fontTools import subset
+    from fontTools.ttLib import TTFont
+
+    font = TTFont(io.BytesIO(data))
+    options = subset.Options()
+    options.layout_features = ["*"]
+    options.name_IDs = ["*"]
+    options.notdef_outline = True
+    sub = subset.Subsetter(options)
+    sub.populate(text=text)
+    sub.subset(font)
+    out = io.BytesIO()
+    font.save(out)
+    return out.getvalue()
+
+
 def check(text: str) -> int:
     from fontTools.ttLib import TTFont
 
@@ -96,6 +115,9 @@ def main() -> int:
     print(f"收集到 {len(text)} 個字")
     for weight, name in WEIGHTS.items():
         data = fetch(weight, text)
+        if len(data) > 2_000_000:
+            # 字太多時 Google Fonts 會回傳整套字型（約 10 MB）：改在本機裁成只含需要的字
+            data = subset_locally(data, text)
         (OUT / name).write_bytes(data)
         print(f"✓ {name}  {len(data) / 1024:.0f} KB")
     return 0
