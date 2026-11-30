@@ -1,0 +1,353 @@
+using System.Diagnostics;
+using System.Diagnostics.Eventing.Reader;
+using System.IO;
+using System.Management;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Text.Json;
+using System.Xml.Linq;
+using TianMu.Modules.Neishi.Engine;
+
+namespace TianMu.Modules.Neishi.Probe;
+
+/// <summary>
+/// 收集檢測資料：硬體（WMI）、事件紀錄、當機傾印檔、防毒狀態。
+/// 讀不到的項目（多半要系統管理員權限）記在 <see cref="Snapshot.Gaps"/>，不讓整個檢測失敗。
+/// </summary>
+internal static class Collector
+{
+    public static Snapshot Collect(IProgress<string>? progress = null, AdminData? admin = null)
+    {
+        var s = new Snapshot { Computer = Environment.MachineName };
+        try { s.Elevated = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator); } catch (Exception) { }
+
+        progress?.Report("讀取系統與處理器…");
+        Try(s, "系統資訊", () =>
+        {
+            foreach (var o in Query("SELECT Caption, Version, BuildNumber, LastBootUpTime, TotalVisibleMemorySize, FreePhysicalMemory FROM Win32_OperatingSystem"))
+            {
+                s.Os = $"{Str(o, "Caption")}（版本 {Str(o, "Version")}）";
+                s.LastBoot = Date(o, "LastBootUpTime");
+                s.MemoryTotalGb = Num(o, "TotalVisibleMemorySize") / 1024 / 1024;
+                s.MemoryFreeGb = Num(o, "FreePhysicalMemory") / 1024 / 1024;
+            }
+            foreach (var o in Query("SELECT Manufacturer, Model FROM Win32_ComputerSystem")) s.Computer = $"{Str(o, "Manufacturer")} {Str(o, "Model")}".Trim();
+            foreach (var o in Query("SELECT Manufacturer, Product FROM Win32_BaseBoard")) s.Board = $"{Str(o, "Manufacturer")} {Str(o, "Product")}".Trim();
+            foreach (var o in Query("SELECT SMBIOSBIOSVersion, ReleaseDate FROM Win32_BIOS")) { s.Bios = Str(o, "SMBIOSBIOSVersion"); s.BiosDate = Date(o, "ReleaseDate"); }
+        });
+        Try(s, "處理器", () =>
+        {
+            foreach (var o in Query("SELECT Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed, LoadPercentage FROM Win32_Processor"))
+            {
+                s.Cpu = Str(o, "Name").Trim();
+                s.Cores += (int)Num(o, "NumberOfCores");
+                s.Threads += (int)Num(o, "NumberOfLogicalProcessors");
+                s.CpuMaxMhz = (int)Num(o, "MaxClockSpeed");
+                s.CpuLoad = (int)Num(o, "LoadPercentage");
+            }
+        });
+        Try(s, "記憶體", () =>
+        {
+            foreach (var o in Query("SELECT DeviceLocator, Capacity, ConfiguredClockSpeed, Speed, Manufacturer, PartNumber FROM Win32_PhysicalMemory"))
+                s.Memory.Add(new MemoryStick(Str(o, "DeviceLocator"), Num(o, "Capacity") / 1024 / 1024 / 1024,
+                    (int)(Num(o, "ConfiguredClockSpeed") is > 0 and var c ? c : Num(o, "Speed")), Str(o, "Manufacturer").Trim(), Str(o, "PartNumber").Trim()));
+        });
+        Try(s, "顯示卡", () =>
+        {
+            foreach (var o in Query("SELECT Name, DriverVersion, DriverDate, AdapterRAM FROM Win32_VideoController"))
+                s.Gpus.Add(new Gpu(Str(o, "Name"), Str(o, "DriverVersion"), Date(o, "DriverDate"), Num(o, "AdapterRAM") / 1024 / 1024 / 1024));
+        });
+
+        progress?.Report("檢查硬碟健康…");
+        Try(s, "硬碟健康", () =>
+        {
+            var scope = new ManagementScope(@"\\.\root\Microsoft\Windows\Storage");
+            var counters = new Dictionary<string, ManagementBaseObject>();
+            try
+            {
+                foreach (var c in Query("SELECT DeviceId, Temperature, Wear, ReadErrorsUncorrected, WriteErrorsUncorrected, PowerOnHours FROM MSFT_StorageReliabilityCounter", scope))
+                    counters[Str(c, "DeviceId")] = c;
+            }
+            catch (Exception) { /* 需要系統管理員權限 */ }
+            foreach (var o in Query("SELECT DeviceId, FriendlyName, MediaType, BusType, HealthStatus, OperationalStatus, Size FROM MSFT_PhysicalDisk", scope))
+            {
+                string name = Str(o, "FriendlyName");
+                var c = counters.GetValueOrDefault(Str(o, "DeviceId"));
+                var a = admin?.Disks.FirstOrDefault(d => d.Name == name);
+                s.Disks.Add(new DiskHealth(name, MediaLabel((int)Num(o, "MediaType")), BusLabel((int)Num(o, "BusType")), Num(o, "Size") / 1e9,
+                    HealthName((int)Num(o, "HealthStatus")), OperationalLabel(o["OperationalStatus"]),
+                    NullInt(c, "Temperature") ?? a?.Temp, NullInt(c, "Wear") ?? a?.Wear, NullLong(c, "ReadErrorsUncorrected") ?? a?.ReadErr,
+                    NullLong(c, "WriteErrorsUncorrected") ?? a?.WriteErr, NullLong(c, "PowerOnHours") ?? a?.Hours));
+            }
+            if (counters.Count == 0 && admin is null) s.Gaps.Add("硬碟溫度與 SSD 壽命：需要系統管理員權限（按「完整檢測」）");
+        });
+        Try(s, "磁碟空間", () =>
+        {
+            foreach (var d in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady))
+                s.Volumes.Add(new Volume(d.Name.TrimEnd('\\'), d.VolumeLabel, d.TotalSize / 1e9, d.AvailableFreeSpace / 1e9, d.DriveFormat));
+        });
+
+        progress?.Report("檢查電池與溫度…");
+        Try(s, "電池", () =>
+        {
+            var wmi = new ManagementScope(@"\\.\root\wmi");
+            var design = Query("SELECT DesignedCapacity FROM BatteryStaticData", wmi).Select(o => (int)Num(o, "DesignedCapacity")).ToList();
+            var full = Query("SELECT FullChargedCapacity FROM BatteryFullChargedCapacity", wmi).Select(o => (int)Num(o, "FullChargedCapacity")).ToList();
+            var batteries = Query("SELECT Name, EstimatedChargeRemaining FROM Win32_Battery").ToList();
+            for (int i = 0; i < batteries.Count; i++)
+                s.Batteries.Add(new Battery(Str(batteries[i], "Name"), i < design.Count ? design[i] : 0, i < full.Count ? full[i] : 0, (int)Num(batteries[i], "EstimatedChargeRemaining")));
+        }, quiet: true);
+        Try(s, "溫度", () =>
+        {
+            foreach (var o in Query("SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature", new ManagementScope(@"\\.\root\wmi")))
+                s.ThermalC.Add(Math.Round(Num(o, "CurrentTemperature") / 10 - 273.15, 1));
+        }, quiet: true);
+        if (s.ThermalC.Count == 0 && admin?.Thermal is { Count: > 0 } t) s.ThermalC.AddRange(t);
+
+        progress?.Report("列出裝置…");
+        Try(s, "裝置", () =>
+        {
+            foreach (var o in Query("SELECT Name, PNPClass, Status, ConfigManagerErrorCode, Manufacturer, PNPDeviceID FROM Win32_PnPEntity"))
+                s.Devices.Add(new Device(Str(o, "Name"), Str(o, "PNPClass"), Str(o, "Status"), (int)Num(o, "ConfigManagerErrorCode"), Str(o, "Manufacturer"), Str(o, "PNPDeviceID")));
+        });
+
+        progress?.Report("讀取事件紀錄（最近 30 天）…");
+        Try(s, "系統事件紀錄", () => ReadEvents(s));
+
+        progress?.Report("尋找當機傾印檔…");
+        Try(s, "當機傾印檔", () => ReadDumps(s, admin), quiet: true);
+
+        progress?.Report("檢查防毒狀態…");
+        Try(s, "防毒狀態", () =>
+        {
+            var scope = new ManagementScope(@"\\.\root\Microsoft\Windows\Defender");
+            foreach (var o in Query("SELECT AntivirusEnabled, RealTimeProtectionEnabled, AntivirusSignatureAge FROM MSFT_MpComputerStatus", scope))
+            {
+                s.AntivirusOn = o["AntivirusEnabled"] as bool?;
+                s.RealtimeOn = o["RealTimeProtectionEnabled"] as bool?;
+                s.SignatureAgeDays = (int)Num(o, "AntivirusSignatureAge");
+            }
+            var names = Query("SELECT ThreatID, ThreatName FROM MSFT_MpThreat", scope).ToDictionary(o => Str(o, "ThreatID"), o => Str(o, "ThreatName"));
+            foreach (var o in Query("SELECT ThreatID, InitialDetectionTime, Resources FROM MSFT_MpThreatDetection", scope))
+            {
+                var when = o["InitialDetectionTime"] is string dt ? ManagementDateTimeConverter.ToDateTime(dt) : DateTime.MinValue;
+                string path = o["Resources"] is string[] res && res.Length > 0 ? res[0].Split('_', 2).Last() : "";
+                s.Threats.Add((when, names.GetValueOrDefault(Str(o, "ThreatID"), "未知威脅"), path));
+            }
+        }, quiet: true);
+
+        return s;
+    }
+
+    // ═══════════════════════ 事件紀錄 ═══════════════════════
+
+    private static readonly int[] SystemIds =
+        [41, 6008, 1074, 1001, 12, 13, 6005, 6006, 1, 17, 18, 19, 20, 46, 47, 7, 11, 51, 153, 55, 98, 137, 129, 4101, 14, 37, 2004, 161, 1101, 1102, 1201, 1202];
+
+    private static void ReadEvents(Snapshot s)
+    {
+        long ms = (long)Diagnosis.Window.TotalMilliseconds;
+        string ids = string.Join(" or ", SystemIds.Select(i => $"EventID={i}"));
+        Read(s, "System", $"*[System[({ids}) and TimeCreated[timediff(@SystemTime) <= {ms}]]]");
+        Read(s, "Application", $"*[System[(EventID=1000 or EventID=1002) and TimeCreated[timediff(@SystemTime) <= {ms}]]]");
+
+        // 每次不正常關機前「最後一筆紀錄」的時間，用來推算當機大約幾點發生
+        foreach (var boot in s.Events.Where(e => e.Is("Kernel-Power", 41) || e.Is("EventLog", 6008)).Select(e => e.Time).Distinct().ToList())
+        {
+            string iso = boot.AddMinutes(-1).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+            var q = new EventLogQuery("System", PathType.LogName, $"*[System[TimeCreated[@SystemTime < '{iso}']]]") { ReverseDirection = true };
+            using var reader = new EventLogReader(q);
+            using var last = reader.ReadEvent();
+            if (last?.TimeCreated is { } t) s.Events.Add(new SysEvent(t, "LastSeen", 0, "System", new Dictionary<string, string>()));
+        }
+    }
+
+    private static void Read(Snapshot s, string log, string xpath)
+    {
+        var q = new EventLogQuery(log, PathType.LogName, xpath);
+        using var reader = new EventLogReader(q);
+        for (EventRecord? r = reader.ReadEvent(); r is not null; r = reader.ReadEvent())
+        {
+            using (r)
+            {
+                if (r.TimeCreated is not { } time) continue;
+                string provider = r.ProviderName ?? "";
+                var data = ParseData(r.ToXml());
+                string message = "";
+                if (provider.Contains("Resource-Exhaustion", StringComparison.OrdinalIgnoreCase) || provider.Contains("MemoryDiagnostics", StringComparison.OrdinalIgnoreCase))
+                {
+                    try { message = r.FormatDescription() ?? ""; } catch (Exception) { }
+                }
+                s.Events.Add(new SysEvent(time, provider, r.Id, log, data, message));
+            }
+        }
+    }
+
+    /// <summary>把事件的 EventData 轉成「名稱 → 值」；沒有名稱的依序叫 param1、param2⋯（純邏輯，方便測試）。</summary>
+    public static Dictionary<string, string> ParseData(string xml)
+    {
+        var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var doc = XDocument.Parse(xml);
+            int i = 0;
+            foreach (var d in doc.Descendants().Where(x => x.Name.LocalName == "Data"))
+            {
+                i++;
+                string name = d.Attribute("Name")?.Value is { Length: > 0 } n ? n : $"param{i}";
+                dict[name] = d.Value;
+            }
+        }
+        catch (System.Xml.XmlException) { }
+        return dict;
+    }
+
+    // ═══════════════════════ 傾印檔 ═══════════════════════
+
+    private static void ReadDumps(Snapshot s, AdminData? admin)
+    {
+        if (admin is not null)
+        {
+            foreach (var d in admin.Dumps)
+                if (DumpHeader.Parse(Convert.FromBase64String(d.Head)) is { } h)
+                    s.Dumps.Add(new CrashDump(d.Path, d.Time, h.Code, h.Parameters));
+            return;
+        }
+        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Minidump");
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(dir, "*.dmp"))
+            {
+                var buf = new byte[256];
+                using (var fs = File.OpenRead(f)) _ = fs.Read(buf, 0, buf.Length);
+                if (DumpHeader.Parse(buf) is { } h) s.Dumps.Add(new CrashDump(f, File.GetLastWriteTime(f), h.Code, h.Parameters));
+            }
+        }
+        catch (UnauthorizedAccessException) { s.Gaps.Add("當機傾印檔：需要系統管理員權限（按「完整檢測」）"); }
+        catch (DirectoryNotFoundException) { }
+    }
+
+    // ═══════════════════════ 小工具 ═══════════════════════
+
+    private static void Try(Snapshot s, string what, Action act, bool quiet = false)
+    {
+        try { act(); }
+        catch (Exception e) when (e is ManagementException or UnauthorizedAccessException or EventLogException or COMException or IOException or InvalidOperationException)
+        {
+            if (!quiet) s.Gaps.Add($"{what}：讀不到（{e.Message.Trim()}）");
+            Debug.WriteLine($"[內視] {what}：{e}");
+        }
+    }
+
+    private static IEnumerable<ManagementBaseObject> Query(string wql, ManagementScope? scope = null)
+    {
+        using var searcher = scope is null ? new ManagementObjectSearcher(wql) : new ManagementObjectSearcher(scope, new ObjectQuery(wql));
+        return searcher.Get().Cast<ManagementBaseObject>().ToList();
+    }
+
+    private static string Str(ManagementBaseObject? o, string p) => o?[p]?.ToString() ?? "";
+
+    private static double Num(ManagementBaseObject? o, string p)
+    {
+        try { return o?[p] is { } v ? Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture) : 0; }
+        catch (Exception e) when (e is FormatException or InvalidCastException or OverflowException) { return 0; }
+    }
+
+    private static int? NullInt(ManagementBaseObject? o, string p) => o?[p] is { } v ? Convert.ToInt32(v, System.Globalization.CultureInfo.InvariantCulture) : null;
+    private static long? NullLong(ManagementBaseObject? o, string p) => o?[p] is { } v ? Convert.ToInt64(v, System.Globalization.CultureInfo.InvariantCulture) : null;
+
+    private static DateTime? Date(ManagementBaseObject o, string p)
+    {
+        try { return o[p] is string s && s.Length >= 14 ? ManagementDateTimeConverter.ToDateTime(s) : null; }
+        catch (Exception) { return null; }
+    }
+
+    public static string MediaLabel(int m) => m switch { 3 => "傳統硬碟（HDD）", 4 => "固態硬碟（SSD）", 5 => "SCM", _ => "未知" };
+    public static string BusLabel(int b) => b switch { 7 => "USB", 11 => "SATA", 17 => "NVMe", 8 => "RAID", 3 => "ATA", 10 => "SAS", 12 => "SD", 13 => "MMC", _ => "其他" };
+    public static string HealthName(int h) => h switch { 0 => "Healthy", 1 => "Warning", 2 => "Unhealthy", _ => "Unknown" };
+
+    private static string OperationalLabel(object? v)
+    {
+        if (v is not ushort[] arr || arr.Length == 0) return "";
+        return string.Join("、", arr.Select(x => x switch
+        {
+            2 => "正常", 3 => "降級", 5 => "預測即將故障", 6 => "錯誤", 7 => "無法復原的錯誤", 10 => "已停止", 0xD00D => "閒置",
+            0xD010 => "正在維護", 0xD012 => "韌體需要更新", _ => x.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        }));
+    }
+}
+
+/// <summary>以系統管理員身分讀到的資料（硬碟計數器、傾印檔、溫度）。</summary>
+internal sealed class AdminData
+{
+    public sealed record DiskCounter(string Name, int? Temp, int? Wear, long? ReadErr, long? WriteErr, long? Hours);
+    public sealed record Dump(string Path, DateTime Time, string Head);
+
+    public List<DiskCounter> Disks { get; set; } = [];
+    public List<Dump> Dumps { get; set; } = [];
+    public List<double> Thermal { get; set; } = [];
+
+    private const string Script = """
+        $ErrorActionPreference = 'SilentlyContinue'
+        $r = [ordered]@{}
+        $r.Disks = @(Get-PhysicalDisk | ForEach-Object {
+          $c = $_ | Get-StorageReliabilityCounter
+          [pscustomobject]@{ Name = $_.FriendlyName; Temp = $c.Temperature; Wear = $c.Wear; ReadErr = $c.ReadErrorsUncorrected; WriteErr = $c.WriteErrorsUncorrected; Hours = $c.PowerOnHours }
+        })
+        $files = @(Get-ChildItem "$env:SystemRoot\Minidump" -Filter *.dmp) + @(Get-Item "$env:SystemRoot\MEMORY.DMP")
+        $r.Dumps = @($files | Where-Object { $_ } | ForEach-Object {
+          $b = New-Object byte[] 256; $fs = [IO.File]::OpenRead($_.FullName); [void]$fs.Read($b, 0, 256); $fs.Close()
+          [pscustomobject]@{ Path = $_.FullName; Time = $_.LastWriteTime.ToString('o'); Head = [Convert]::ToBase64String($b) }
+        })
+        $r.Thermal = @(Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature | ForEach-Object { [math]::Round($_.CurrentTemperature / 10 - 273.15, 1) })
+        $r | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 -Path '__OUT__'
+        """;
+
+    /// <summary>跳出 UAC 詢問，以系統管理員身分讀一次；你按「否」就回傳 null。</summary>
+    public static async Task<AdminData?> ReadElevatedAsync()
+    {
+        string output = Path.Combine(Path.GetTempPath(), $"tianmu-neishi-{Guid.NewGuid():N}.json");
+        string script = Script.Replace("__OUT__", output.Replace("'", "''"));
+        var psi = new ProcessStartInfo("powershell.exe",
+            "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " + Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script)))
+        { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
+        try
+        {
+            using var p = Process.Start(psi);
+            if (p is null) return null;
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            await p.WaitForExitAsync(cts.Token);
+            if (!File.Exists(output)) return null;
+            return Parse(await File.ReadAllTextAsync(output));
+        }
+        catch (System.ComponentModel.Win32Exception) { return null; }   // 按了「否」
+        catch (OperationCanceledException) { return null; }
+        finally { try { File.Delete(output); } catch (Exception) { } }
+    }
+
+    public static AdminData? Parse(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json.TrimStart('\uFEFF'));
+            var root = doc.RootElement;
+            var data = new AdminData();
+            foreach (var d in Array(root, "Disks"))
+                data.Disks.Add(new DiskCounter(S(d, "Name"), I(d, "Temp"), I(d, "Wear"), L(d, "ReadErr"), L(d, "WriteErr"), L(d, "Hours")));
+            foreach (var d in Array(root, "Dumps"))
+                if (DateTime.TryParse(S(d, "Time"), null, System.Globalization.DateTimeStyles.RoundtripKind, out var t))
+                    data.Dumps.Add(new Dump(S(d, "Path"), t.ToLocalTime(), S(d, "Head")));
+            foreach (var t in Array(root, "Thermal")) if (t.ValueKind == JsonValueKind.Number) data.Thermal.Add(t.GetDouble());
+            return data;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    // PowerShell 只有一筆時不會包成陣列
+    private static IEnumerable<JsonElement> Array(JsonElement root, string name) =>
+        !root.TryGetProperty(name, out var v) ? [] : v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().ToList() : v.ValueKind == JsonValueKind.Object ? [v] : [];
+
+    private static string S(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+    private static int? I(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : null;
+    private static long? L(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt64() : null;
+}

@@ -44,6 +44,7 @@ internal sealed class ModuleManager(IIslandHost host, SettingsStore settings) : 
         typeof(TianMu.Modules.Cleanse.CleanseModule).Assembly,  // 洗髓
         typeof(TianMu.Modules.Wenfang.WenfangModule).Assembly,  // 文房
         typeof(TianMu.Modules.Wendao.WendaoModule).Assembly,    // 問道
+        typeof(TianMu.Modules.Neishi.NeishiModule).Assembly,    // 內視
     ];
 
     private readonly List<IIslandModule> _modules = [];

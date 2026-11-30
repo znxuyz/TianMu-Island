@@ -286,7 +286,7 @@ public static class ModuleGroups
         "tianmu.music" or "tianmu.notify" => Media,
         "tianmu.focus" or "tianmu.hydration" or "tianmu.todo" => Focus,
         "tianmu.clipboard" or "tianmu.ocr" or "tianmu.shelf" or "tianmu.convert" or "tianmu.wenfang" or "tianmu.wendao" => Tools,
-        "tianmu.system" or "tianmu.progress" or "tianmu.cleanse" or "tianmu.sense" or "tianmu.ai-quota" => SystemTools,
+        "tianmu.system" or "tianmu.progress" or "tianmu.cleanse" or "tianmu.neishi" or "tianmu.sense" or "tianmu.ai-quota" => SystemTools,
         _ => Other,   // 開幕問候，以及外掛法器
     };
 }

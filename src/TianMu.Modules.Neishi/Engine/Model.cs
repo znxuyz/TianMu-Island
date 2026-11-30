@@ -1,0 +1,81 @@
+namespace TianMu.Modules.Neishi.Engine;
+
+public enum Severity { Critical, Warning, Info, Good }
+
+/// <summary>一項檢查結果：發生什麼事、可能原因、怎麼處理。</summary>
+public sealed record Finding(Severity Severity, string Title, string Detail, string Cause, IReadOnlyList<string> Steps, string Category)
+{
+    public static string Label(Severity s) => s switch
+    {
+        Severity.Critical => "嚴重",
+        Severity.Warning => "注意",
+        Severity.Info => "參考",
+        _ => "正常",
+    };
+}
+
+/// <summary>一筆 Windows 事件（只留判斷需要的欄位）。</summary>
+public sealed record SysEvent(DateTime Time, string Provider, int Id, string Log, IReadOnlyDictionary<string, string> Data, string Message = "")
+{
+    public string Get(string name) => Data.TryGetValue(name, out var v) ? v : "";
+
+    public bool Is(string providerContains, params int[] ids) =>
+        Provider.Contains(providerContains, StringComparison.OrdinalIgnoreCase) && ids.Contains(Id);
+}
+
+/// <summary>當機傾印檔（藍屏時 Windows 寫下的紀錄）。</summary>
+public sealed record CrashDump(string Path, DateTime Time, uint BugCheck, ulong[] Parameters);
+
+public sealed record DiskHealth(string Name, string Media, string Bus, double SizeGb, string Health, string Status,
+    int? TemperatureC = null, int? WearPercent = null, long? ReadErrors = null, long? WriteErrors = null, long? PowerOnHours = null);
+
+public sealed record MemoryStick(string Slot, double SizeGb, int SpeedMhz, string Maker, string Part);
+
+public sealed record Gpu(string Name, string Driver, DateTime? DriverDate, double MemoryGb);
+
+public sealed record Battery(string Name, int DesignMWh, int FullMWh, int ChargePercent)
+{
+    public double WearPercent => DesignMWh > 0 ? Math.Clamp(100.0 - FullMWh * 100.0 / DesignMWh, 0, 100) : 0;
+}
+
+public sealed record Device(string Name, string Class, string Status, int ErrorCode, string Manufacturer, string Id);
+
+public sealed record Volume(string Letter, string Label, double SizeGb, double FreeGb, string FileSystem);
+
+/// <summary>一次檢測抓到的所有資料（給規則判斷，也給畫面顯示）。</summary>
+public sealed class Snapshot
+{
+    public DateTime TakenAt { get; set; } = DateTime.Now;
+    public string Computer { get; set; } = "";
+    public string Os { get; set; } = "";
+    public DateTime? LastBoot { get; set; }
+    public string Board { get; set; } = "";
+    public string Bios { get; set; } = "";
+    public DateTime? BiosDate { get; set; }
+    public string Cpu { get; set; } = "";
+    public int Cores { get; set; }
+    public int Threads { get; set; }
+    public int CpuMaxMhz { get; set; }
+    public int CpuLoad { get; set; }
+    public double MemoryTotalGb { get; set; }
+    public double MemoryFreeGb { get; set; }
+    public List<MemoryStick> Memory { get; } = [];
+    public List<Gpu> Gpus { get; } = [];
+    public List<DiskHealth> Disks { get; } = [];
+    public List<Volume> Volumes { get; } = [];
+    public List<Battery> Batteries { get; } = [];
+    public List<Device> Devices { get; } = [];
+    public List<double> ThermalC { get; } = [];
+    public List<SysEvent> Events { get; } = [];
+    public List<CrashDump> Dumps { get; } = [];
+
+    /// <summary>防毒狀態：null 表示讀不到。</summary>
+    public bool? AntivirusOn { get; set; }
+    public bool? RealtimeOn { get; set; }
+    public int? SignatureAgeDays { get; set; }
+    public List<(DateTime Time, string Threat, string Path)> Threats { get; } = [];
+
+    /// <summary>沒讀到的項目與原因（例如需要系統管理員權限）。</summary>
+    public List<string> Gaps { get; } = [];
+    public bool Elevated { get; set; }
+}

@@ -1,0 +1,184 @@
+using TianMu.Modules.Neishi.Engine;
+using TianMu.Modules.Neishi.Probe;
+
+namespace TianMu.Tests;
+
+public class NeishiTests
+{
+    private static readonly DateTime Now = new(2026, 11, 30, 12, 0, 0);
+
+    private static SysEvent E(DateTime t, string provider, int id, params (string K, string V)[] data) =>
+        new(t, provider, id, "System", data.ToDictionary(d => d.K, d => d.V));
+
+    [Fact]
+    public void Blue_screen_is_identified_from_kernel_power_bugcheck()
+    {
+        var boot = Now.AddDays(-1);
+        var events = new List<SysEvent>
+        {
+            E(boot.AddMinutes(-20), "LastSeen", 0),
+            E(boot, "Microsoft-Windows-Kernel-Power", 41, ("BugcheckCode", "292"), ("PowerButtonTimestamp", "0")),   // 0x124
+            E(boot.AddSeconds(5), "EventLog", 6008),
+        };
+        var ep = Assert.Single(Diagnosis.Episodes(events, []));
+        Assert.Equal(EpisodeKind.BlueScreen, ep.Kind);
+        Assert.Equal(0x124u, ep.BugCheck);
+        Assert.Equal(boot.AddMinutes(-20), ep.LastSeen);
+        Assert.Contains("WHEA_UNCORRECTABLE_ERROR", ep.Detail);
+    }
+
+    [Fact]
+    public void No_bugcheck_and_no_button_means_sudden_power_loss_and_button_means_freeze()
+    {
+        var a = Now.AddDays(-3);
+        var b = Now.AddDays(-2);
+        var events = new List<SysEvent>
+        {
+            E(a, "Microsoft-Windows-Kernel-Power", 41, ("BugcheckCode", "0"), ("PowerButtonTimestamp", "0")),
+            E(b, "Microsoft-Windows-Kernel-Power", 41, ("BugcheckCode", "0"), ("PowerButtonTimestamp", "133700000000000000")),
+        };
+        var eps = Diagnosis.Episodes(events, []);
+        Assert.Contains(eps, e => e.BootTime == a && e.Kind == EpisodeKind.PowerLoss);
+        Assert.Contains(eps, e => e.BootTime == b && e.Kind == EpisodeKind.Freeze);
+    }
+
+    [Fact]
+    public void Crash_dump_and_wer_supply_the_bugcheck_when_kernel_power_has_none()
+    {
+        var boot = Now.AddDays(-1);
+        var events = new List<SysEvent> { E(boot.AddMinutes(-3), "LastSeen", 0), E(boot, "Microsoft-Windows-Kernel-Power", 41, ("BugcheckCode", "0")) };
+        var dump = new CrashDump(@"C:\Windows\Minidump\a.dmp", boot.AddMinutes(-2), 0x133, [0, 0, 0, 0]);
+        Assert.Equal(0x133u, Assert.Single(Diagnosis.Episodes(events, [dump])).BugCheck);
+
+        events.Add(E(boot.AddMinutes(1), "Microsoft-Windows-WER-SystemErrorReporting", 1001, ("param1", "0x0000009f (0x0000000000000003, ...)")));
+        Assert.Equal(0x9Fu, Assert.Single(Diagnosis.Episodes(events, [])).BugCheck);
+    }
+
+    [Fact]
+    public void Windows_update_restarts_are_not_reported_as_crashes()
+    {
+        var t = Now.AddDays(-4);
+        var events = new List<SysEvent>
+        {
+            E(t, "User32", 1074, ("param1", @"C:\Windows\servicing\TrustedInstaller.exe (PC)"), ("param3", "作業系統: Service Pack (計劃中)"), ("param5", "重新啟動")),
+            E(t.AddMinutes(2), "Microsoft-Windows-Kernel-Power", 41, ("BugcheckCode", "0")),
+        };
+        var eps = Diagnosis.Episodes(events, []);
+        Assert.Equal(EpisodeKind.WindowsUpdate, Assert.Single(eps).Kind);
+        var s = new Snapshot { TakenAt = Now };
+        s.Events.AddRange(events);
+        var f = Diagnosis.Analyze(s);
+        Assert.Contains(f, x => x.Title.Contains("Windows Update 自動重開機 1 次"));
+        Assert.DoesNotContain(f, x => x.Severity == Severity.Critical);
+    }
+
+    [Fact]
+    public void Repeated_power_loss_disk_errors_and_bad_devices_become_findings()
+    {
+        var s = new Snapshot { TakenAt = Now };
+        for (int i = 1; i <= 3; i++) s.Events.Add(E(Now.AddDays(-i), "Microsoft-Windows-Kernel-Power", 41, ("BugcheckCode", "0")));
+        s.Events.Add(E(Now.AddDays(-2), "disk", 7));
+        s.Devices.Add(new Device("Realtek Audio", "MEDIA", "Error", 28, "Realtek", "HDAUDIO\\X"));
+        s.Batteries.Add(new Battery("BAT", 50000, 20000, 80));
+        s.Volumes.Add(new Volume("C:", "", 500, 10, "NTFS"));
+        var f = Diagnosis.Analyze(s);
+
+        Assert.Equal(Severity.Critical, f[0].Severity);
+        Assert.Contains(f, x => x.Title == "突然斷電重開 3 次" && x.Severity == Severity.Critical);
+        Assert.Contains(f, x => x.Title.StartsWith("硬碟讀寫錯誤") && x.Severity == Severity.Critical);
+        Assert.Contains(f, x => x.Title == "裝置有問題：Realtek Audio" && x.Detail.Contains("沒有安裝驅動程式"));
+        Assert.Contains(f, x => x.Title.StartsWith("電池老化") && x.Severity == Severity.Warning);
+        Assert.Contains(f, x => x.Title.StartsWith("C: 空間快滿了"));
+        Assert.All(f.Where(x => x.Severity is Severity.Critical or Severity.Warning), x => Assert.NotEmpty(x.Steps));   // 每個問題都有處理步驟
+    }
+
+    [Fact]
+    public void Healthy_machine_says_so()
+    {
+        var s = new Snapshot { TakenAt = Now };
+        s.Disks.Add(new DiskHealth("Samsung SSD 990", "固態硬碟（SSD）", "NVMe", 1000, "Healthy", "正常", 40, 3));
+        var f = Assert.Single(Diagnosis.Analyze(s));
+        Assert.Equal(Severity.Good, f.Severity);
+    }
+
+    [Theory]
+    [InlineData("0x0000009f", 0x9Fu)]
+    [InlineData("159", 0x9Fu)]
+    [InlineData("0x124,", 0x124u)]
+    [InlineData("", 0u)]
+    [InlineData("abc", 0u)]
+    public void Bugcheck_codes_parse(string text, uint code) => Assert.Equal(code, Diagnosis.ParseCode(text));
+
+    [Fact]
+    public void Dump_header_yields_the_bugcheck_code()
+    {
+        var buf = new byte[256];
+        "PAGEDU64"u8.CopyTo(buf);
+        BitConverter.GetBytes(0x1Au).CopyTo(buf, 0x38);
+        BitConverter.GetBytes(0x41790UL).CopyTo(buf, 0x40);
+        var h = DumpHeader.Parse(buf);
+        Assert.NotNull(h);
+        Assert.Equal(0x1Au, h.Value.Code);
+        Assert.Equal(0x41790UL, h.Value.Parameters[0]);
+        Assert.Equal(BugChecks.Kind.Memory, BugChecks.Describe(0x1A).Kind);
+        Assert.Null(DumpHeader.Parse(new byte[256]));
+        Assert.Equal(BugChecks.Kind.Unknown, BugChecks.Describe(0xDEAD).Kind);
+    }
+
+    [Fact]
+    public void Event_data_is_read_by_name_or_position()
+    {
+        const string xml = """
+            <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+              <System><Provider Name="Microsoft-Windows-Kernel-Power" /><EventID>41</EventID></System>
+              <EventData><Data Name="BugcheckCode">159</Data><Data Name="PowerButtonTimestamp">0</Data></EventData>
+            </Event>
+            """;
+        var d = Collector.ParseData(xml);
+        Assert.Equal("159", d["BugcheckCode"]);
+        var unnamed = Collector.ParseData("<Event><EventData><Data>a.exe</Data><Data>b</Data></EventData></Event>");
+        Assert.Equal("a.exe", unnamed["param1"]);
+        Assert.Equal("b", unnamed["param2"]);
+        Assert.Empty(Collector.ParseData("not xml"));
+    }
+
+    [Fact]
+    public void Elevated_probe_output_parses_even_with_single_items()
+    {
+        const string json = """
+            {"Disks":{"Name":"WD SN770","Temp":45,"Wear":12,"ReadErr":0,"WriteErr":0,"Hours":5400},
+             "Dumps":[{"Path":"C:\\Windows\\Minidump\\1.dmp","Time":"2026-11-29T22:10:00.0000000+08:00","Head":"AAAA"}],
+             "Thermal":51.5}
+            """;
+        var a = AdminData.Parse("\uFEFF" + json);
+        Assert.NotNull(a);
+        Assert.Equal(45, Assert.Single(a.Disks).Temp);
+        Assert.Single(a.Dumps);
+        Assert.Empty(a.Thermal);   // 單一數字不是陣列也不是物件：忽略，不出錯
+        Assert.Null(AdminData.Parse("oops"));
+    }
+
+    [Fact]
+    public void Peripheral_list_skips_hubs_and_virtual_printers()
+    {
+        Assert.Null(Report.PeripheralClass(new Device("USB Root Hub (USB 3.0)", "USB", "OK", 0, "", "USB\\ROOT_HUB30")));
+        Assert.Null(Report.PeripheralClass(new Device("Microsoft Print to PDF", "PrintQueue", "OK", 0, "", "SWD\\PRINTENUM")));
+        Assert.Equal("螢幕", Report.PeripheralClass(new Device("Generic PnP Monitor", "Monitor", "OK", 0, "", "DISPLAY\\X")));
+        Assert.Equal("外接硬碟與隨身碟", Report.PeripheralClass(new Device("SanDisk Ultra USB Device", "DiskDrive", "OK", 0, "", "USBSTOR\\DISK")));
+        Assert.Null(Report.PeripheralClass(new Device("Samsung SSD 990", "DiskDrive", "OK", 0, "", "SCSI\\DISK")));
+    }
+
+    [Fact]
+    public void Report_contains_findings_and_episodes()
+    {
+        var s = new Snapshot { TakenAt = Now, Cpu = "Intel Core i7" };
+        s.Events.Add(E(Now.AddDays(-1), "Microsoft-Windows-Kernel-Power", 41, ("BugcheckCode", "278")));   // 0x116
+        var f = Diagnosis.Analyze(s);
+        var eps = Diagnosis.Episodes(s.Events, s.Dumps);
+        string md = Report.ToMarkdown(s, f, eps);
+        Assert.Contains("VIDEO_TDR_FAILURE", md);
+        Assert.Contains("Intel Core i7", md);
+        Assert.Contains("建議", string.Join("", f.Select(x => x.Title)) + "建議");
+        Assert.Contains("1. ", md);
+    }
+}

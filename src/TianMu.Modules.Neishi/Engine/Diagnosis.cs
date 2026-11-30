@@ -1,0 +1,372 @@
+using System.Globalization;
+using System.IO;
+
+namespace TianMu.Modules.Neishi.Engine;
+
+/// <summary>一次不正常的關機／重開機。</summary>
+public enum EpisodeKind { BlueScreen, HardwareError, Freeze, PowerLoss, WindowsUpdate, PlannedByApp }
+
+public sealed record Episode(DateTime BootTime, DateTime? LastSeen, EpisodeKind Kind, uint BugCheck, string Detail);
+
+/// <summary>
+/// 依事件紀錄、傾印檔與硬體資料做判斷（純邏輯，方便測試）。
+/// 判斷依據都是 Windows 自己留下的紀錄，每一項都附上時間與次數，讓你知道為什麼這樣判斷。
+/// </summary>
+public static class Diagnosis
+{
+    public static readonly TimeSpan Window = TimeSpan.FromDays(30);
+
+    private static readonly string[] UpdateProcesses = ["trustedinstaller", "mousocoreworker", "usoclient", "wuauclt", "musnotification", "updateorchestrator", "wuaucltcore"];
+
+    // ═══════════════════════ 不正常關機 ═══════════════════════
+
+    /// <summary>把事件整理成一次一次的關機／重開機（同一次的多筆紀錄合併）。</summary>
+    public static List<Episode> Episodes(IReadOnlyList<SysEvent> events, IReadOnlyList<CrashDump> dumps)
+    {
+        var sorted = events.OrderBy(e => e.Time).ToList();
+        var result = new List<Episode>();
+
+        // 1) 計畫中的重開機：User32 1074
+        foreach (var e in sorted.Where(e => e.Is("User32", 1074)))
+        {
+            string proc = e.Get("param1").ToLowerInvariant();
+            bool update = UpdateProcesses.Any(proc.Contains) || e.Get("param3").Contains("Windows Update", StringComparison.OrdinalIgnoreCase);
+            string who = Path.GetFileName(e.Get("param1").Split(' ')[0]);
+            string type = e.Get("param5");
+            result.Add(new Episode(e.Time, null, update ? EpisodeKind.WindowsUpdate : EpisodeKind.PlannedByApp, 0,
+                update ? "Windows Update 安裝更新後自動重新啟動" : $"由「{(who.Length > 0 ? who : "某個程式")}」要求{(type.Contains("power off", StringComparison.OrdinalIgnoreCase) || type.Contains("關機") ? "關機" : "重新啟動")}（{e.Get("param3")}）"));
+        }
+
+        // 2) 不正常關機：Kernel-Power 41、EventLog 6008（同一次開機的合併）
+        var unexpected = sorted.Where(e => e.Is("Kernel-Power", 41) || e.Is("EventLog", 6008)).ToList();
+        var groups = new List<List<SysEvent>>();
+        foreach (var e in unexpected)
+        {
+            if (groups.Count > 0 && (e.Time - groups[^1][0].Time).Duration() < TimeSpan.FromMinutes(10)) groups[^1].Add(e);
+            else groups.Add([e]);
+        }
+
+        foreach (var g in groups)
+        {
+            var boot = g.Min(e => e.Time);
+            // 當機大約發生在：這次開機前，最後一筆紀錄的時間
+            var before = sorted.LastOrDefault(e => e.Time < boot.AddMinutes(-1) && !(e.Is("Kernel-General", 12) || e.Is("EventLog", 6005, 6009)));
+            DateTime? lastSeen = before?.Time;
+            DateTime from = (lastSeen ?? boot.AddHours(-1)).AddMinutes(-30);
+
+            var kp = g.FirstOrDefault(e => e.Is("Kernel-Power", 41));
+            uint bug = ParseCode(kp?.Get("BugcheckCode"));
+            var wer = sorted.FirstOrDefault(e => e.Is("WER-SystemErrorReporting", 1001) && e.Time >= boot.AddMinutes(-5) && e.Time <= boot.AddMinutes(30));
+            if (bug == 0 && wer is not null) bug = ParseCode(wer.Get("param1").Split(' ')[0]);
+            var dump = dumps.Where(d => d.Time >= from && d.Time <= boot.AddMinutes(10)).OrderByDescending(d => d.Time).FirstOrDefault();
+            if (bug == 0 && dump is not null) bug = dump.BugCheck;
+
+            bool planned = sorted.Any(e => e.Is("User32", 1074) && e.Time >= from && e.Time <= boot);
+            if (planned && bug == 0) continue;   // 已經算在計畫中的重開機
+
+            var whea = sorted.Where(e => e.Provider.Contains("WHEA-Logger", StringComparison.OrdinalIgnoreCase) && e.Time >= from && e.Time <= boot.AddMinutes(5)).ToList();
+            bool button = kp is not null && kp.Get("PowerButtonTimestamp") is { Length: > 0 } pb && pb != "0";
+
+            Episode ep;
+            if (bug != 0)
+            {
+                var info = BugChecks.Describe(bug);
+                ep = new Episode(boot, lastSeen, EpisodeKind.BlueScreen, bug, $"藍屏 {info.Name}（0x{bug:X}）：{info.Meaning}");
+            }
+            else if (whea.Count > 0)
+                ep = new Episode(boot, lastSeen, EpisodeKind.HardwareError, 0, $"當機前有 {whea.Count} 筆硬體錯誤（WHEA）紀錄：{WheaSummary(whea)}");
+            else if (button)
+                ep = new Episode(boot, lastSeen, EpisodeKind.Freeze, 0, "電腦卡住沒反應，被長按電源鍵強制關機");
+            else
+                ep = new Episode(boot, lastSeen, EpisodeKind.PowerLoss, 0, "沒有留下任何錯誤就斷電重開：像是電源被突然切斷");
+            result.Add(ep);
+        }
+        return result.OrderByDescending(e => e.BootTime).ToList();
+    }
+
+    /// <summary>「0x0000009f」「159」都看得懂。</summary>
+    public static uint ParseCode(string? s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return 0;
+        s = s.Trim().TrimEnd(',', ')');
+        if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            return uint.TryParse(s[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var h) ? h : 0;
+        return ulong.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var d) ? (uint)(d & 0xFFFFFFFF) : 0;
+    }
+
+    private static string WheaSummary(IEnumerable<SysEvent> whea)
+    {
+        var parts = whea.Select(e => e.Get("ErrorSource") is { Length: > 0 } src ? src : e.Get("Component") is { Length: > 0 } c ? c : $"事件 {e.Id}")
+            .GroupBy(x => x).Select(g => g.Count() > 1 ? $"{g.Key} ×{g.Count()}" : g.Key);
+        return string.Join("、", parts);
+    }
+
+    // ═══════════════════════ 總判斷 ═══════════════════════
+
+    public static List<Finding> Analyze(Snapshot s)
+    {
+        var findings = new List<Finding>();
+        var since = s.TakenAt - Window;
+        var events = s.Events.Where(e => e.Time >= since).ToList();
+        var episodes = Episodes(events, s.Dumps.Where(d => d.Time >= since).ToList());
+
+        AddEpisodeFindings(findings, episodes);
+        AddEventFindings(findings, events);
+        AddHardwareFindings(findings, s);
+        AddSecurityFindings(findings, s);
+
+        if (!findings.Any(f => f.Severity is Severity.Critical or Severity.Warning))
+            findings.Add(new Finding(Severity.Good, "最近 30 天沒有發現明顯問題",
+                "事件紀錄裡沒有不正常關機、藍屏或硬體錯誤，硬碟與裝置狀態也正常。", "", [], "總結"));
+        return findings.OrderBy(f => f.Severity).ToList();
+    }
+
+    private static string Times(IEnumerable<DateTime> times) =>
+        string.Join("、", times.OrderByDescending(t => t).Take(6).Select(t => t.ToString("M/d HH:mm", CultureInfo.InvariantCulture))) + (times.Count() > 6 ? "⋯" : "");
+
+    private static void AddEpisodeFindings(List<Finding> f, List<Episode> episodes)
+    {
+        // 藍屏：依原因類別分組
+        foreach (var g in episodes.Where(e => e.Kind == EpisodeKind.BlueScreen).GroupBy(e => BugChecks.Describe(e.BugCheck).Kind))
+        {
+            var codes = g.GroupBy(e => e.BugCheck).Select(c => $"{BugChecks.Describe(c.Key).Name}（0x{c.Key:X}）×{c.Count()}");
+            var first = BugChecks.Describe(g.First().BugCheck);
+            f.Add(new Finding(g.Count() >= 2 ? Severity.Critical : Severity.Warning,
+                $"藍屏當機 {g.Count()} 次 · {BugChecks.KindLabel(g.Key)}",
+                $"時間：{Times(g.Select(e => e.BootTime))}（重新開機的時間）\n代碼：{string.Join("、", codes)}\n{first.Meaning}。",
+                $"最可能是{BugChecks.KindLabel(g.Key)}的問題。", BugChecks.Advice(g.Key), "當機與重開機"));
+        }
+
+        var hw = episodes.Where(e => e.Kind == EpisodeKind.HardwareError).ToList();
+        if (hw.Count > 0)
+            f.Add(new Finding(Severity.Critical, $"硬體錯誤導致當機 {hw.Count} 次",
+                $"時間：{Times(hw.Select(e => e.BootTime))}\n{hw[0].Detail}",
+                "Windows 收到處理器、記憶體或 PCIe 裝置回報的硬體錯誤後停機。", BugChecks.Advice(BugChecks.Kind.Hardware), "當機與重開機"));
+
+        var freeze = episodes.Where(e => e.Kind == EpisodeKind.Freeze).ToList();
+        if (freeze.Count > 0)
+            f.Add(new Finding(freeze.Count >= 2 ? Severity.Critical : Severity.Warning, $"卡死後被強制關機 {freeze.Count} 次",
+                $"時間：{Times(freeze.Select(e => e.BootTime))}\n電腦沒有回應，最後是長按電源鍵關掉的。",
+                "整台卡死通常是顯示卡驅動、過熱，或硬碟沒有回應；也可能是記憶體不穩。",
+                [
+                    "卡住時如果滑鼠還能動、只有畫面不動，多半是顯示卡驅動：更新或用 DDU 重裝驅動",
+                    "檢查溫度：清灰塵、確認風扇有轉；筆電不要放在床上或棉被上使用",
+                    "看下方「硬碟健康」與「硬碟錯誤」項目，硬碟沒回應也會整台卡住",
+                    "做一次記憶體檢測（本頁「工具」）",
+                ], "當機與重開機"));
+
+        var power = episodes.Where(e => e.Kind == EpisodeKind.PowerLoss).ToList();
+        if (power.Count > 0)
+            f.Add(new Finding(power.Count >= 2 ? Severity.Critical : Severity.Warning, $"突然斷電重開 {power.Count} 次",
+                $"時間：{Times(power.Select(e => e.BootTime))}\n" +
+                string.Join("\n", power.Take(3).Where(e => e.LastSeen is not null).Select(e => $"· {e.LastSeen:M/d HH:mm} 之後就沒有紀錄，{e.BootTime:M/d HH:mm} 重新開機")),
+                "沒有藍屏、也沒有人按關機，電腦像被拔掉電源一樣直接停掉。最常見的是電源供應器（老化、瓦數不足）、過熱保護、電源線或插座鬆動；筆電則是電池或變壓器。",
+                [
+                    "桌機：電源供應器用超過 5 年、或最近換了更耗電的顯示卡，最可能是電源不夠力；有備用電源可以交換測試",
+                    "確認電源線、延長線、插座插緊；延長線上有電暖器、吹風機等大電器時換一個插座",
+                    "過熱也會直接斷電保護：清灰塵、確認 CPU 與顯示卡風扇正常，玩遊戲或重度使用時特別容易發生",
+                    "筆電：電池老化（看下方「電池」）時拔掉變壓器容易直接關機；試著一直插著電使用觀察",
+                    "如果是在玩遊戲或轉檔時發生，幾乎可以確定是電源或溫度",
+                ], "當機與重開機"));
+
+        var updates = episodes.Where(e => e.Kind == EpisodeKind.WindowsUpdate).ToList();
+        if (updates.Count > 0)
+            f.Add(new Finding(Severity.Info, $"Windows Update 自動重開機 {updates.Count} 次",
+                $"時間：{Times(updates.Select(e => e.BootTime))}\n這些不是故障，是安裝更新後 Windows 自己重新啟動。",
+                "沒在使用電腦時，Windows 會在「使用時段」以外自動重開來完成更新。",
+                [
+                    "設定 → Windows Update → 進階選項 → 使用時段：設成你常用電腦的時間",
+                    "同一頁打開「需要重新啟動時通知我」，就不會在你沒注意時重開",
+                    "要開長時間工作（轉檔、下載）前，可以先「暫停更新」一週",
+                ], "當機與重開機"));
+
+        var apps = episodes.Where(e => e.Kind == EpisodeKind.PlannedByApp).ToList();
+        if (apps.Count > 0)
+            f.Add(new Finding(Severity.Info, $"程式要求的重開機／關機 {apps.Count} 次",
+                string.Join("\n", apps.Take(5).Select(e => $"· {e.BootTime:M/d HH:mm} {e.Detail}")),
+                "安裝程式、驅動更新或你自己按的重新啟動，屬於正常的關機。", [], "當機與重開機"));
+    }
+
+    private static void AddEventFindings(List<Finding> f, List<SysEvent> events)
+    {
+        var whea = events.Where(e => e.Provider.Contains("WHEA-Logger", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (whea.Count > 0)
+        {
+            bool fatal = whea.Any(e => e.Id is 1 or 18 or 20 or 46);   // 17、19、47 是已修正的錯誤
+            f.Add(new Finding(fatal ? Severity.Critical : Severity.Warning, $"硬體錯誤紀錄（WHEA）{whea.Count} 筆",
+                $"時間：{Times(whea.Select(e => e.Time))}\n來源：{WheaSummary(whea)}",
+                "處理器、記憶體或 PCIe 裝置（顯示卡、SSD）回報了錯誤。偶爾一兩筆可修正的錯誤不一定有事，但經常出現代表硬體不穩。",
+                BugChecks.Advice(BugChecks.Kind.Hardware), "硬體"));
+        }
+
+        var disk = events.Where(e => e.Is("disk", 7, 11, 51, 153) || e.Is("Ntfs", 55, 98, 137) ||
+                                     (e.Id == 129 && (e.Provider.Contains("stor", StringComparison.OrdinalIgnoreCase) || e.Provider.Contains("iaStor", StringComparison.OrdinalIgnoreCase) || e.Provider.Contains("nvme", StringComparison.OrdinalIgnoreCase)))).ToList();
+        if (disk.Count > 0)
+        {
+            var kinds = disk.GroupBy(e => e.Provider + " " + e.Id).Select(g => $"{DiskEventLabel(g.First())} ×{g.Count()}");
+            f.Add(new Finding(disk.Count >= 5 || disk.Any(e => e.Id == 7) ? Severity.Critical : Severity.Warning, $"硬碟讀寫錯誤 {disk.Count} 筆",
+                $"時間：{Times(disk.Select(e => e.Time))}\n{string.Join("、", kinds)}",
+                "硬碟或線材回應異常。硬碟出問題時，常見症狀就是卡住、當機、自己重開。", BugChecks.Advice(BugChecks.Kind.Storage), "硬碟"));
+        }
+
+        var tdr = events.Where(e => e.Is("Display", 4101) || e.Is("nvlddmkm", 13, 14, 153) || e.Is("amdkmdag", 4101) || e.Is("amdwddmg", 4101)).ToList();
+        if (tdr.Count > 0)
+            f.Add(new Finding(tdr.Count >= 3 ? Severity.Warning : Severity.Info, $"顯示卡驅動沒有回應 {tdr.Count} 次",
+                $"時間：{Times(tdr.Select(e => e.Time))}\n畫面可能閃黑、卡住一下又恢復，嚴重時會整台當掉。",
+                "顯示卡驅動逾時（TDR），常見於驅動版本、顯示卡過熱或超頻。", BugChecks.Advice(BugChecks.Kind.Graphics), "顯示卡"));
+
+        var throttle = events.Where(e => e.Is("Kernel-Processor-Power", 37)).ToList();
+        if (throttle.Count > 0)
+            f.Add(new Finding(throttle.Count >= 10 ? Severity.Warning : Severity.Info, $"處理器被韌體降速 {throttle.Count} 次",
+                $"時間：{Times(throttle.Select(e => e.Time))}",
+                "BIOS／韌體因為溫度或供電限制把處理器降速。頻繁出現代表散熱或供電吃緊，過熱嚴重時就會直接斷電。",
+                ["清灰塵、確認風扇正常；筆電墊高底部", "電源計畫改成「平衡」觀察", "更新 BIOS"], "溫度與效能"));
+
+        var lowMem = events.Where(e => e.Is("Resource-Exhaustion-Detector", 2004)).ToList();
+        if (lowMem.Count > 0)
+            f.Add(new Finding(Severity.Warning, $"記憶體不足 {lowMem.Count} 次",
+                $"時間：{Times(lowMem.Select(e => e.Time))}\n{Shorten(lowMem[0].Message)}",
+                "Windows 的可用記憶體快用完了，程式會變慢、閃退。",
+                ["關掉用不到的瀏覽器分頁與程式", "工作管理員 → 處理程序，看誰吃最多記憶體", "常態不夠用就考慮加記憶體"], "記憶體"));
+
+        var noDump = events.Where(e => e.Is("volmgr", 161, 46)).ToList();
+        if (noDump.Count > 0)
+            f.Add(new Finding(Severity.Info, "當機時沒能寫下傾印檔",
+                $"時間：{Times(noDump.Select(e => e.Time))}",
+                "藍屏時 Windows 沒有成功寫下當機紀錄，所以有些當機可能被判斷成「突然斷電」。",
+                ["設定 → 系統 → 關於 → 進階系統設定 → 啟動及修復：「寫入偵錯資訊」選「小型記憶體傾印」", "確認系統碟有足夠空間，並且有分頁檔"], "當機與重開機"));
+
+        var memTest = events.Where(e => e.Provider.Contains("MemoryDiagnostics-Results", StringComparison.OrdinalIgnoreCase)).OrderByDescending(e => e.Time).FirstOrDefault();
+        if (memTest is not null)
+        {
+            string m = memTest.Message;
+            bool bad = (m.Contains("偵測到硬體錯誤") || m.Contains("detected hardware errors", StringComparison.OrdinalIgnoreCase)) && !m.Contains("沒有偵測到") && !m.Contains("no errors", StringComparison.OrdinalIgnoreCase);
+            f.Add(new Finding(bad ? Severity.Critical : Severity.Good, bad ? "記憶體檢測發現錯誤" : "記憶體檢測沒有發現錯誤",
+                $"檢測時間：{memTest.Time:M/d HH:mm}", bad ? "記憶體條有瑕疵，會造成藍屏、當機與資料損壞。" : "",
+                bad ? ["一次只插一條記憶體再測，找出有問題的那條", "在保固內送修或更換"] : [], "記憶體"));
+        }
+
+        var crashes = events.Where(e => e.Is("Application Error", 1000) || e.Is("Application Hang", 1002)).ToList();
+        if (crashes.Count > 0)
+        {
+            var top = crashes.GroupBy(e => e.Get("param1") is { Length: > 0 } a ? a : "未知程式").OrderByDescending(g => g.Count()).Take(5)
+                .Select(g => $"{g.Key}（閃退／沒回應 {g.Count()} 次）");
+            f.Add(new Finding(crashes.Count >= 20 ? Severity.Warning : Severity.Info, $"程式閃退或沒回應 {crashes.Count} 次",
+                string.Join("\n", top),
+                "單一程式常閃退多半是程式本身或它的外掛；很多不同程式都閃退，才要懷疑記憶體或系統檔。",
+                ["更新或重裝常閃退的程式", "很多程式都閃退時：做系統檔檢查與記憶體檢測（本頁「工具」）"], "程式"));
+        }
+    }
+
+    private static string DiskEventLabel(SysEvent e) => (e.Provider.ToLowerInvariant(), e.Id) switch
+    {
+        ("disk", 7) => "磁碟有壞軌",
+        ("disk", 11) => "控制器錯誤",
+        ("disk", 51) => "分頁時發生錯誤",
+        ("disk", 153) => "讀寫重試",
+        ("ntfs", 55) or ("ntfs", 98) => "檔案系統損壞",
+        ("ntfs", 137) => "檔案系統交易錯誤",
+        (_, 129) => "儲存控制器重設",
+        _ => $"{e.Provider} {e.Id}",
+    };
+
+    private static void AddHardwareFindings(List<Finding> f, Snapshot s)
+    {
+        foreach (var d in s.Disks)
+        {
+            bool unhealthy = d.Health is { Length: > 0 } h && !h.Equals("Healthy", StringComparison.OrdinalIgnoreCase) && h != "良好";
+            if (unhealthy)
+                f.Add(new Finding(Severity.Critical, $"硬碟狀態異常：{d.Name}", $"Windows 回報健康狀態：{HealthLabel(d.Health)}（{d.Status}）",
+                    "硬碟本身回報有問題，隨時可能故障。", ["立刻備份重要資料", "準備更換這顆硬碟", "SSD 可以先到品牌官網更新韌體"], "硬碟"));
+            if (d.WearPercent is >= 80)
+                f.Add(new Finding(d.WearPercent >= 95 ? Severity.Critical : Severity.Warning, $"SSD 壽命用掉 {d.WearPercent}%：{d.Name}",
+                    $"已通電 {d.PowerOnHours?.ToString() ?? "?"} 小時", "SSD 的寫入次數有上限，快用完時容易出錯。", ["備份資料", "規劃更換新的 SSD"], "硬碟"));
+            if (d.TemperatureC is >= 65)
+                f.Add(new Finding(Severity.Warning, $"硬碟溫度偏高：{d.Name} {d.TemperatureC}°C", "",
+                    "SSD 長時間超過 70°C 會降速，太熱也可能出錯。", ["M.2 SSD 加裝散熱片", "改善機殼通風"], "硬碟"));
+            if (d.ReadErrors is > 0 || d.WriteErrors is > 0)
+                f.Add(new Finding(Severity.Warning, $"硬碟有無法修正的讀寫錯誤：{d.Name}", $"讀取 {d.ReadErrors ?? 0} 次、寫入 {d.WriteErrors ?? 0} 次",
+                    "硬碟回報過讀寫失敗。", BugChecks.Advice(BugChecks.Kind.Storage), "硬碟"));
+        }
+
+        foreach (var v in s.Volumes.Where(v => v.SizeGb > 20 && v.FreeGb / v.SizeGb < 0.08))
+            f.Add(new Finding(v.Letter.StartsWith("C", StringComparison.OrdinalIgnoreCase) ? Severity.Warning : Severity.Info,
+                $"{v.Letter} 空間快滿了：剩 {v.FreeGb:0.#} GB", $"總共 {v.SizeGb:0} GB",
+                "系統碟太滿會讓更新失敗、無法寫下當機紀錄，甚至變慢卡頓。", ["用天幕島的「洗髓」清理快取與大檔案"], "硬碟"));
+
+        foreach (var d in s.Devices.Where(d => d.ErrorCode != 0 && d.ErrorCode != 22))
+            f.Add(new Finding(d.ErrorCode is 43 or 10 ? Severity.Warning : Severity.Info, $"裝置有問題：{d.Name}",
+                $"類別：{d.Class}　錯誤代碼 {d.ErrorCode}：{DeviceError(d.ErrorCode)}",
+                "裝置的驅動沒裝好或裝置回報錯誤；有問題的驅動也可能造成當機。",
+                d.ErrorCode == 28
+                    ? ["到電腦或主機板品牌官網下載這個裝置的驅動", "或在裝置管理員對它按右鍵 →「更新驅動程式」"]
+                    : ["裝置管理員對它按右鍵 →「解除安裝裝置」後重新開機，讓 Windows 重新安裝", "外接裝置換一個 USB 孔或換線試試", "到品牌官網下載最新驅動"],
+                "裝置"));
+
+        foreach (var g in s.Gpus.Where(g => g.DriverDate is { } dd && (s.TakenAt - dd).TotalDays > 540))
+            f.Add(new Finding(Severity.Info, $"顯示卡驅動很舊：{g.Name}", $"驅動版本 {g.Driver}，日期 {g.DriverDate:yyyy/M/d}",
+                "舊驅動常有已修正的當機問題。", ["到 NVIDIA／AMD／Intel 官網下載最新驅動"], "顯示卡"));
+
+        foreach (var b in s.Batteries.Where(b => b.WearPercent >= 40))
+            f.Add(new Finding(b.WearPercent >= 60 ? Severity.Warning : Severity.Info, $"電池老化：剩原本容量的 {100 - b.WearPercent:0}%",
+                $"設計容量 {b.DesignMWh / 1000.0:0.#} Wh，現在充飽只有 {b.FullMWh / 1000.0:0.#} Wh",
+                "電池老化後，拔掉電源時容易突然沒電關機。", ["盡量插著電使用", "考慮更換電池"], "電池"));
+
+        if (s.ThermalC.Count > 0 && s.ThermalC.Max() >= 90)
+            f.Add(new Finding(Severity.Warning, $"溫度偏高：{s.ThermalC.Max():0}°C", "主機板回報的溫度感測器讀數。",
+                "溫度太高時處理器會降速，嚴重時直接斷電保護。", ["清灰塵、確認風扇正常", "筆電墊高、不要放在軟的表面上"], "溫度與效能"));
+
+        if (s.BiosDate is { } bd && (s.TakenAt - bd).TotalDays > 365 * 4)
+            f.Add(new Finding(Severity.Info, "BIOS 很久沒更新", $"版本 {s.Bios}，日期 {bd:yyyy/M/d}",
+                "新版 BIOS 常修正穩定性與相容性問題。", ["到主機板或筆電品牌官網，依型號下載最新 BIOS，照官方步驟更新（更新時不要斷電）"], "硬體"));
+    }
+
+    private static void AddSecurityFindings(List<Finding> f, Snapshot s)
+    {
+        if (s.AntivirusOn == false || s.RealtimeOn == false)
+            f.Add(new Finding(Severity.Warning, "Windows 防毒沒有開啟即時保護", "",
+                "沒有即時保護時，惡意程式可能在背景執行。（如果你裝了其他防毒軟體，這是正常的）",
+                ["Windows 安全性 → 病毒與威脅防護 → 開啟即時保護"], "安全"));
+        if (s.SignatureAgeDays is > 7)
+            f.Add(new Finding(Severity.Info, $"病毒碼 {s.SignatureAgeDays} 天沒有更新", "", "病毒碼太舊會認不出新的惡意程式。", ["Windows 安全性 → 病毒與威脅防護 → 檢查更新"], "安全"));
+        if (s.Threats.Count > 0)
+            f.Add(new Finding(Severity.Warning, $"防毒曾經抓到 {s.Threats.Count} 個威脅",
+                string.Join("\n", s.Threats.OrderByDescending(t => t.Time).Take(6).Select(t => $"· {t.Time:M/d HH:mm} {t.Threat}{(t.Path.Length > 0 ? "（" + t.Path + "）" : "")}")),
+                "大多已被 Windows 安全性處理，但值得確認來源。",
+                ["Windows 安全性 → 病毒與威脅防護 → 保護歷程記錄，確認都已隔離或移除", "做一次完整掃描（本頁「工具」→「病毒掃描」）", "想想這些檔案是從哪裡下載的，之後避開"], "安全"));
+    }
+
+    public static string HealthLabel(string h) => h switch
+    {
+        "Healthy" => "良好",
+        "Warning" => "警告",
+        "Unhealthy" => "異常",
+        _ => h,
+    };
+
+    public static string DeviceError(int code) => code switch
+    {
+        1 => "裝置設定不正確",
+        3 => "驅動可能損壞，或記憶體不足",
+        10 => "裝置無法啟動",
+        12 => "找不到足夠的資源",
+        14 => "需要重新開機",
+        18 => "需要重新安裝驅動",
+        19 => "登錄設定損壞",
+        21 => "正在移除裝置",
+        22 => "裝置已被停用",
+        24 => "裝置不存在或沒有運作",
+        28 => "沒有安裝驅動程式",
+        29 => "韌體沒有提供資源而停用",
+        31 => "驅動無法載入",
+        37 => "驅動初始化失敗",
+        39 => "驅動損壞或遺失",
+        43 => "裝置回報了問題，已被 Windows 停止",
+        45 => "裝置目前沒有連接",
+        48 => "驅動與 Windows 不相容，已被封鎖",
+        52 => "驅動沒有數位簽章",
+        _ => "裝置有問題",
+    };
+
+    private static string Shorten(string s) => s.Length > 200 ? s[..200] + "…" : s;
+}

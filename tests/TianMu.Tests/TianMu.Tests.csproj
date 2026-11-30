@@ -33,6 +33,7 @@
     <ProjectReference Include="..\..\src\TianMu.Modules.Cleanse\TianMu.Modules.Cleanse.csproj" />
     <ProjectReference Include="..\..\src\TianMu.Modules.Wenfang\TianMu.Modules.Wenfang.csproj" />
     <ProjectReference Include="..\..\src\TianMu.Modules.Wendao\TianMu.Modules.Wendao.csproj" />
+    <ProjectReference Include="..\..\src\TianMu.Modules.Neishi\TianMu.Modules.Neishi.csproj" />
   </ItemGroup>
 
 </Project>
