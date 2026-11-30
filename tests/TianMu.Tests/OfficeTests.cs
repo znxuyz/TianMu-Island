@@ -8,12 +8,13 @@ public class ClipHistoryTests
     private static ClipEntry Text(string s) => new() { Kind = ClipKind.Text, Text = s };
 
     [Fact]
-    public void Keeps_only_the_latest_ten()
+    public void Keeps_only_the_latest_thirty()
     {
         var h = new ClipHistory();
-        for (int i = 1; i <= 13; i++) h.Add(Text($"第 {i} 筆"));
+        for (int i = 1; i <= 33; i++) h.Add(Text($"第 {i} 筆"));
+        Assert.Equal(30, ClipHistory.Capacity);
         Assert.Equal(ClipHistory.Capacity, h.Items.Count);
-        Assert.Equal("第 13 筆", h.Items[0].Text);
+        Assert.Equal("第 33 筆", h.Items[0].Text);
         Assert.Equal("第 4 筆", h.Items[^1].Text);
     }
 
