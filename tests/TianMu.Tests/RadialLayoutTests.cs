@@ -174,3 +174,40 @@ public class SettingsGroupTests
     public void Every_group_is_in_the_sidebar_order() =>
         Assert.Equal(5, TianMu.Island.Shell.ModuleGroups.Order.Distinct().Count());
 }
+
+public class QuickBarLayoutTests
+{
+    private static TianMu.Core.QuickAction Q(string module, string label, int order) => new(module, label, () => { }, order);
+
+    private static readonly TianMu.Core.QuickAction[] All =
+    [
+        Q("tianmu.focus", "凝神", 0), Q("tianmu.hydration", "飲水", 10), Q("tianmu.todo", "記一筆", 30),
+        Q("tianmu.shot", "留影匣（截圖暫存）", 46), Q("tianmu.wenfang", "文房", 55), Q("tianmu.wendao", "問道", 57),
+        Q("tianmu.wendao", "邸報（每日新聞）", 58), Q("tianmu.neishi", "內視（電腦健康檢查）", 62),
+    ];
+
+    [Fact]
+    public void Default_keeps_the_original_three_daily_shortcuts()
+    {
+        var chosen = TianMu.Island.Shell.QuickBarLayout.Choose(All, null);
+        Assert.Equal(["凝神", "飲水", "記一筆"], chosen.Select(a => a.Label));
+    }
+
+    [Fact]
+    public void Chosen_shortcuts_follow_module_order_and_cap_at_five()
+    {
+        var keys = new[] { "tianmu.neishi|內視（電腦健康檢查）", "tianmu.focus|凝神", "tianmu.wendao|問道" };
+        Assert.Equal(["凝神", "問道", "內視（電腦健康檢查）"], TianMu.Island.Shell.QuickBarLayout.Choose(All, keys).Select(a => a.Label));
+        var everything = All.Select(TianMu.Island.Shell.QuickBarLayout.Key).ToList();
+        Assert.Equal(TianMu.Island.Shell.QuickBarLayout.Max, TianMu.Island.Shell.QuickBarLayout.Choose(All, everything).Count);
+        Assert.Empty(TianMu.Island.Shell.QuickBarLayout.Choose(All, []));      // 全部關掉也可以
+    }
+
+    [Theory]
+    [InlineData("內視（電腦健康檢查）", "內視")]
+    [InlineData("邸報（每日新聞）", "邸報")]
+    [InlineData("凝神", "凝神")]
+    [InlineData("Ask (AI)", "Ask")]
+    public void Button_labels_drop_the_parenthesised_explanation(string label, string expected) =>
+        Assert.Equal(expected, TianMu.Island.Shell.QuickBarLayout.Short(label));
+}

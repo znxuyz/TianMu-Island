@@ -230,5 +230,7 @@ public partial class IslandWindow
         if (!_settings.Read(s => s.FollowCursorScreen)) _followScreenName = null;
         CheckFullscreen();
         UpdateBarrier();
+        RebuildQuickButtons();   // 捷徑列的選擇可能改了
+        Refresh();
     }
 }

@@ -39,9 +39,10 @@ public sealed class SettingsViewModel : Observable
     private string? _notice;
 
     public SettingsViewModel(SettingsStore store, UpdateCoordinator updates, IReadOnlyList<ModuleDescriptor> catalog,
-        IReadOnlyList<RadialAction> radialCatalog)
+        IReadOnlyList<RadialAction> radialCatalog, IReadOnlyList<QuickAction> quickActions)
     {
         Radial = new RadialSlotsViewModel(store, radialCatalog);
+        QuickBar = new QuickBarViewModel(store, quickActions);
         _store = store;
         _updates = updates;
 
@@ -65,6 +66,9 @@ public sealed class SettingsViewModel : Observable
 
     /// <summary>法陣盤要放哪些扇區。</summary>
     public RadialSlotsViewModel Radial { get; }
+
+    /// <summary>天幕捷徑列要放哪些。</summary>
+    public QuickBarViewModel QuickBar { get; }
 
     public string VersionText => UpdateCoordinator.CurrentVersionText;
 

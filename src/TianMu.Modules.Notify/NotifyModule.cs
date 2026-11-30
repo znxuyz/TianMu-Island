@@ -42,6 +42,9 @@ public sealed class NotifyModule : IIslandModule, IDescribedModule
     private OtpView? _otpView;
     private InboxViewModel? _inboxVm;
     private InboxView? _inboxView;
+    private NoticeHistoryWindow? _historyWindow;
+    private ToastNotice? _shown;
+    private const int HistorySize = 50;
     private DispatcherTimer? _clipboardTimer;
     private DispatcherTimer? _freshTimer;
     private string? _copiedCode;
@@ -74,13 +77,13 @@ public sealed class NotifyModule : IIslandModule, IDescribedModule
 
         await host.InvokeAsync(() =>
         {
-            _noticeVm = new NoticeViewModel();
+            _noticeVm = new NoticeViewModel { OpenCommand = new RelayCommand(() => OpenHistory(_shown)) };
             _noticeView = new NoticeView { DataContext = _noticeVm };
 
             var copy = new RelayCommand(CopyLatestCode);
             _otpVm = new OtpViewModel { CopyCommand = copy };
             _otpView = new OtpView { DataContext = _otpVm };
-            _inboxVm = new InboxViewModel { Otp = new OtpViewModel { CopyCommand = copy } };
+            _inboxVm = new InboxViewModel { Otp = new OtpViewModel { CopyCommand = copy }, ShowAllCommand = new RelayCommand(() => OpenHistory(null)) };
             _inboxView = new InboxView { DataContext = _inboxVm };
 
             _clipboardTimer = new DispatcherTimer { Interval = ClipboardLifetime };
@@ -128,7 +131,8 @@ public sealed class NotifyModule : IIslandModule, IDescribedModule
         _last = (key, DateTime.Now);
 
         _recent.Insert(0, notice);
-        if (_recent.Count > 20) _recent.RemoveAt(_recent.Count - 1);
+        if (_recent.Count > HistorySize) _recent.RemoveAt(_recent.Count - 1);
+        _historyWindow?.Reload(null);
 
         var settings = _host.GetModuleSettings(Id);
         string source = SourceName(notice);
@@ -159,7 +163,8 @@ public sealed class NotifyModule : IIslandModule, IDescribedModule
         var (title, body) = NoticeFormat.Format(mode, notice.Title, notice.Body, source);
         _noticeVm.Title = title;
         _noticeVm.Body = body;
-        _noticeVm.Source = $"{source} · 剛剛";
+        _noticeVm.Source = $"{source} · 剛剛　點一下看完整內容";
+        _shown = notice;
         _host.Post(new IslandActivity(Id, title, body, ActivityPriority.Normal, NoticeDuration)
         {
             ExpandedView = _noticeView,
@@ -242,9 +247,22 @@ public sealed class NotifyModule : IIslandModule, IDescribedModule
                 ? n.ArrivedAt.ToString("HH:mm", CultureInfo.InvariantCulture)
                 : n.ArrivedAt.ToString("M/d", CultureInfo.InvariantCulture);
             string body = n.Body.Replace('\n', ' ');
-            _inboxVm.Items.Add(new InboxItem($"{SourceName(n)} · {n.Title}", body, time));
+            var captured = n;
+            _inboxVm.Items.Add(new InboxItem($"{SourceName(n)} · {n.Title}", body, time, new RelayCommand(() => OpenHistory(captured))));
         }
         _inboxVm.Empty = _recent.Count == 0;
+    }
+
+    /// <summary>傳音紀錄：所有最近的通知與完整內容。</summary>
+    private void OpenHistory(ToastNotice? focus)
+    {
+        if (_historyWindow is null)
+        {
+            _historyWindow = new NoticeHistoryWindow(() => _recent.ToList(), SourceName);
+            _historyWindow.Closed += (_, _) => _historyWindow = null;
+        }
+        _historyWindow.Reload(focus);
+        _historyWindow.BringToFront();
     }
 
     public ValueTask DisposeAsync()

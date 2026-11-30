@@ -19,6 +19,12 @@
 
         <TextBlock Grid.ColumnSpan="2" Margin="4,0,0,6" FontFamily="{DynamicResource SerifFont}" FontWeight="Bold"
                    FontSize="15" Foreground="{DynamicResource YueBaiBrush}" Text="傳音" />
+        <TextBlock Grid.Column="1" HorizontalAlignment="Right" Margin="0,2,0,6" FontSize="12" Cursor="Hand"
+                   Foreground="{DynamicResource MiaoJinBrush}" Text="全部紀錄 ›" ToolTip="看所有最近的通知與完整內容">
+            <TextBlock.InputBindings>
+                <MouseBinding MouseAction="LeftClick" Command="{Binding ShowAllCommand}" />
+            </TextBlock.InputBindings>
+        </TextBlock>
 
         <!-- 驗證碼卡片 -->
         <Border Grid.Row="1" CornerRadius="18" Background="#0DECE6D8" Margin="0,0,12,0">
@@ -44,7 +50,11 @@
         <ItemsControl Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Items}" Focusable="False">
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                    <Grid Margin="0,0,0,8">
+                    <Border Background="Transparent" Cursor="Hand" Margin="0,0,0,8" ToolTip="點一下看完整內容">
+                    <Border.InputBindings>
+                        <MouseBinding MouseAction="LeftClick" Command="{Binding Open}" />
+                    </Border.InputBindings>
+                    <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -58,6 +68,7 @@
                         <TextBlock Grid.Column="1" Margin="10,0,0,0" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                                    Text="{Binding Time}" />
                     </Grid>
+                    </Border>
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>

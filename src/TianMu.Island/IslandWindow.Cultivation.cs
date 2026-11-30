@@ -8,6 +8,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using TianMu.Core;
 using TianMu.Island.Effects;
+using TianMu.Island.Shell;
 
 namespace TianMu.Island;
 
@@ -171,7 +172,10 @@ public partial class IslandWindow
         Refresh();
     });
 
-    private bool HasQuickBar => _quickActions.Count > 0 || _statuses.Count > 0;
+    private bool HasQuickBar => QuickBarActions.Count > 0 || _statuses.Count > 0;
+
+    /// <summary>捷徑列上的按鈕：依設定挑選，最多 5 個。</summary>
+    private List<QuickAction> QuickBarActions => QuickBarLayout.Choose(_quickActions, _settings.Read(s => s.QuickBar));
 
     /// <summary>目前所有捷徑（系統匣選單也會用到）。只在 UI 執行緒讀取。</summary>
     public IReadOnlyList<QuickAction> QuickActions => _quickActions.OrderBy(a => a.Order).ToList();
@@ -206,11 +210,12 @@ public partial class IslandWindow
     {
         QuickButtons.Children.Clear();
         var style = (Style)FindResource("TianMu.Button.Ghost");
-        foreach (var action in _quickActions.OrderBy(a => a.Order))
+        foreach (var action in QuickBarActions)
         {
             var button = new Button
             {
-                Content = action.Label,
+                Content = QuickBarLayout.Short(action.Label),
+                ToolTip = action.Label,
                 Style = style,
                 MinHeight = 30,
                 Padding = new Thickness(16, 0, 16, 0),

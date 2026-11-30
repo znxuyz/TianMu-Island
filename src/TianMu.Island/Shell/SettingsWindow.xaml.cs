@@ -22,7 +22,7 @@ public partial class SettingsWindow : Window
     {
         InitializeComponent();
         _app = app;
-        _vm = new SettingsViewModel(app.Settings, app.Updates, app.ModuleCatalog, app.RadialCatalog);
+        _vm = new SettingsViewModel(app.Settings, app.Updates, app.ModuleCatalog, app.RadialCatalog, app.QuickActions);
         DataContext = _vm;
         SetupModuleView();
 
@@ -76,7 +76,7 @@ public partial class SettingsWindow : Window
     private FrameworkElement[] Pages => [PageGeneral, PageLook, PageRadial, PageModules, PageUpdate, PageAbout];
 
     /// <summary>法陣盤頁沒有逐列的設定，搜尋時用這些字比對整頁。</summary>
-    private const string RadialKeywords = "法陣盤 圓盤 長按 選單 功能 扇區 格數 順序 大小 預覽 金線";
+    private const string RadialKeywords = "法陣盤 圓盤 長按 選單 功能 扇區 格數 順序 大小 預覽 金線 捷徑 捷徑列 按鈕";
 
     private ICollectionView? _moduleView;
     private string _query = "";

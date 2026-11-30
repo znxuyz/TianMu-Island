@@ -276,7 +276,11 @@
                     <RadioButton x:Name="NavLookFeel" Style="{StaticResource NavSubItem}" GroupName="SettingsNav" Tag="look/feel"
                                  Content="手感" Checked="Nav_Checked" AutomationProperties.Name="手感" />
                     <RadioButton x:Name="NavRadial" Style="{StaticResource NavItem}" GroupName="SettingsNav" Tag="radial"
+                                 Content="法陣盤與捷徑" Checked="Nav_Checked" AutomationProperties.Name="法陣盤與捷徑" />
+                    <RadioButton x:Name="NavRadialWheel" Style="{StaticResource NavSubItem}" GroupName="SettingsNav" Tag="radial/wheel"
                                  Content="法陣盤" Checked="Nav_Checked" AutomationProperties.Name="法陣盤" />
+                    <RadioButton x:Name="NavRadialQuick" Style="{StaticResource NavSubItem}" GroupName="SettingsNav" Tag="radial/quickbar"
+                                 Content="天幕捷徑列" Checked="Nav_Checked" AutomationProperties.Name="天幕捷徑列" />
                     <RadioButton x:Name="NavModules" Style="{StaticResource NavItem}" GroupName="SettingsNav" Tag="modules"
                                  Content="法器" Checked="Nav_Checked" AutomationProperties.Name="法器" />
                     <RadioButton x:Name="NavModMedia" Style="{StaticResource NavSubItem}" GroupName="SettingsNav" Tag="modules/影音與通知"
@@ -499,7 +503,9 @@
                 </StackPanel>
                 <!-- ═══ 法陣盤 ═══ -->
                 <StackPanel x:Name="PageRadial" Visibility="Collapsed">
-                    <TextBlock Style="{StaticResource PageTitle}" theme:Typo.SpacedText="法陣盤" />
+                    <TextBlock Style="{StaticResource PageTitle}" theme:Typo.SpacedText="法陣盤與捷徑" />
+                    <StackPanel Tag="wheel">
+                    <TextBlock Style="{StaticResource SectionHeading}" Text="法陣盤" />
                     <TextBlock Style="{StaticResource PageDescription}" Text="長按天幕展開的圓盤。打開 4 到 10 個放上去，用箭頭調整順序（從正上方順時針排）；格數一變，扇區大小與金線輪轉的節奏會自動重新分配。關閉：點中間的陣眼、點盤外，或按右鍵。" />
                 <Grid x:Name="RadialGrid" DataContext="{Binding Radial}" Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
@@ -601,6 +607,44 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                 </Grid>
+                    </StackPanel>
+
+                    <!-- 天幕捷徑列：點開天幕（時辰頁）下方那排按鈕 -->
+                    <StackPanel Tag="quickbar" DataContext="{Binding QuickBar}" Margin="0,28,0,0">
+                        <TextBlock Style="{StaticResource SectionHeading}" Text="天幕捷徑列" />
+                        <TextBlock Style="{StaticResource PageDescription}" Text="點開天幕時，時辰下方那排按鈕。最多放 5 個；按鈕上只顯示短名稱。右鍵天幕的選單永遠列出全部捷徑。" />
+                        <TextBlock Margin="0,4,0,8" FontSize="13" Foreground="{StaticResource MiaoJinBrush}" Text="{Binding CountText}" />
+                        <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,0,2" MinHeight="34">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center" FontSize="14" Text="{Binding Label}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource YueBaiBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsOn}" Value="False">
+                                                            <Setter Property="Foreground" Value="{StaticResource TextTertiaryBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <CheckBox Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center"
+                                                  Style="{StaticResource TianMu.Toggle}"
+                                                  IsChecked="{Binding IsOn, Mode=TwoWay}" IsEnabled="{Binding CanToggle}"
+                                                  AutomationProperties.Name="{Binding Label, StringFormat={}放上捷徑列：{0}}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Margin="0,10,0,0" HorizontalAlignment="Left" Style="{StaticResource TianMu.Button.Ghost}"
+                                Content="恢復預設" Command="{Binding ResetCommand}" />
+                    </StackPanel>
                 </StackPanel>
                 <!-- ═══ 法器 ═══ -->
                 <StackPanel x:Name="PageModules" Visibility="Collapsed">

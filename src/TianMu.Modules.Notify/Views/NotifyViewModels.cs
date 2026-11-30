@@ -36,6 +36,9 @@ public sealed class NoticeViewModel : ViewModelBase
 
     /// <summary>「LINE · 剛剛」。</summary>
     public string Source { get => _source; set => Set(ref _source, value); }
+
+    /// <summary>點跳出的通知：打開傳音紀錄看完整內容。</summary>
+    public ICommand OpenCommand { get; set; } = new RelayCommand(() => { });
 }
 
 /// <summary>驗證碼卡片。</summary>
@@ -72,6 +75,10 @@ public sealed class InboxViewModel : ViewModelBase
     public ObservableCollection<InboxItem> Items { get; } = [];
 
     public bool Empty { get => _empty; set => Set(ref _empty, value); }
+
+    /// <summary>打開傳音紀錄（所有最近的通知）。</summary>
+    public ICommand ShowAllCommand { get; init; } = new RelayCommand(() => { });
 }
 
-public sealed record InboxItem(string Title, string Body, string Time);
+/// <summary>收件匣的一則；點一下（<see cref="Open"/>）打開傳音紀錄看完整內容。</summary>
+public sealed record InboxItem(string Title, string Body, string Time, ICommand Open);

@@ -61,6 +61,9 @@ public sealed class AppSettings
     /// <summary>使用者選擇略過的版本（不再提醒）。</summary>
     public string? SkippedVersion { get; set; }
 
+    /// <summary>天幕捷徑列（點開天幕下方那排按鈕）放哪些，最多 5 個；null 表示用預設（凝神、飲水、記一筆）。</summary>
+    public List<string>? QuickBar { get; set; }
+
     /// <summary>
     /// 法陣盤上的扇區（以扇區大字為鍵，依序從正上方順時針排）；null 表示用預設。
     /// 至少 4 個、最多 10 個，見 <see cref="RadialLayout"/>。
