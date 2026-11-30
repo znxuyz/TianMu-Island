@@ -16,8 +16,8 @@ public static partial class QuickBarLayout
 
     public static string Key(QuickAction a) => $"{a.ModuleId}|{a.Label}";
 
-    /// <summary>預設放的：早期就有的三個日常捷徑（排序在 50 以前）。</summary>
-    public static bool IsDefault(QuickAction a) => a.Order < 50;
+    /// <summary>預設放的：早期就有的三個日常捷徑（凝神、飲水、記一筆，排序在 40 以前）。</summary>
+    public static bool IsDefault(QuickAction a) => a.Order < 40;
 
     public static List<QuickAction> Choose(IEnumerable<QuickAction> all, IReadOnlyCollection<string>? chosen) =>
         all.OrderBy(a => a.Order)
