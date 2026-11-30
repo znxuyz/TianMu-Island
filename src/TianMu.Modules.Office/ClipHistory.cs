@@ -36,7 +36,7 @@ public sealed class ClipEntry
 /// </summary>
 public sealed class ClipHistory
 {
-    public const int Capacity = 10;
+    public const int Capacity = 30;
     public const int MaxTextLength = 20_000;
 
     private readonly List<ClipEntry> _items = [];

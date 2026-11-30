@@ -164,6 +164,7 @@ public class SettingsGroupTests
     [InlineData("tianmu.wenfang", "效率工具")]
     [InlineData("tianmu.wendao", "效率工具")]
     [InlineData("tianmu.neishi", "系統與磁碟")]
+    [InlineData("tianmu.shot", "效率工具")]
     [InlineData("tianmu.welcome", "其他")]
     [InlineData("someone.plugin", "其他")]
     public void Modules_land_in_their_group(string id, string group) =>

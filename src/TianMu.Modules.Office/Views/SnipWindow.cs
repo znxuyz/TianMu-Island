@@ -26,7 +26,7 @@ internal sealed class SnipWindow : Window
     /// <summary>框好之後交出的那一塊（實際像素）；取消時是 null。</summary>
     public CroppedBitmap? Result { get; private set; }
 
-    public SnipWindow(BitmapSource shot, Int32Rect bounds)
+    public SnipWindow(BitmapSource shot, Int32Rect bounds, string title = "照妖鏡", string hint = "照妖鏡 · 框選要取字的範圍　Esc 取消", bool allowFullScreen = false)
     {
         _shot = shot;
         _bounds = bounds;
@@ -35,7 +35,7 @@ internal sealed class SnipWindow : Window
         Topmost = true;
         ShowInTaskbar = false;
         Cursor = Cursors.Cross;
-        Title = "照妖鏡";
+        Title = title;
         Background = Brushes.Black;
 
         var canvas = new Grid();
@@ -66,7 +66,7 @@ internal sealed class SnipWindow : Window
             IsHitTestVisible = false,
             Child = new TextBlock
             {
-                Text = "照妖鏡 · 框選要取字的範圍　Esc 取消",
+                Text = hint,
                 FontSize = 13,
                 Foreground = new SolidColorBrush(Color.FromRgb(0xEC, 0xE6, 0xD8)),
             },
@@ -91,7 +91,11 @@ internal sealed class SnipWindow : Window
             Finish(new Rect(s, e.GetPosition(this)));
         };
         MouseRightButtonUp += (_, _) => Close();
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) Close();
+            else if (allowFullScreen && e.Key == Key.Enter) Finish(new Rect(0, 0, ActualWidth, ActualHeight));   // Enter：整個螢幕
+        };
         Deactivated += (_, _) => { if (IsLoaded && _start is null) Close(); };
     }
 

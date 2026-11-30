@@ -12,7 +12,7 @@ using TianMu.Modules.Office.Views;
 namespace TianMu.Modules.Office;
 
 /// <summary>
-/// 法器「萬象簿」：記住最近複製過的十筆（文字、圖片、檔案），點一下就再複製一次。
+/// 法器「萬象簿」：記住最近複製過的三十筆（文字、圖片、檔案），點一下就再複製一次。
 ///   · 只存在記憶體裡：關掉天幕島就清空，不寫進硬碟，也不上傳
 ///   · 密碼管理程式標記為「不要記錄」的內容一律略過
 ///   · 釘選的不會被新的擠掉
@@ -30,7 +30,7 @@ public sealed class ClipboardModule : IIslandModule, IDescribedModule
 
     public string Id => "tianmu.clipboard";
     public string DisplayName => "萬象簿";
-    public string Description => "記住最近複製過的十筆文字、圖片或檔案，點一下就再複製一次；只存在記憶體，關掉就清空。";
+    public string Description => "記住最近複製過的三十筆文字、圖片或檔案，點一下就再複製一次；只存在記憶體，關掉就清空；要長期保存圖片請用「留影」。";
     public IReadOnlyList<ModuleOption> Options => [];
 
     public async Task InitializeAsync(IIslandHost host, CancellationToken cancellationToken)

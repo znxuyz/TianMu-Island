@@ -30,7 +30,7 @@
         </Style>
     </UserControl.Resources>
 
-    <!-- 萬象簿：最近複製過的十筆，點一下就再複製一次 -->
+    <!-- 萬象簿：最近複製過的三十筆，點一下就再複製一次 -->
     <Grid Margin="14,10,14,8">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
