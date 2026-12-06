@@ -115,7 +115,16 @@ public static class Diagnosis
         AddHardwareFindings(findings, s);
         AddSecurityFindings(findings, s);
 
-        if (!findings.Any(f => f.Severity is Severity.Critical or Severity.Warning))
+        if (!s.EventsRead)
+            findings.Add(new Finding(Severity.Warning, "沒能讀取事件紀錄，無法判斷當機與關機的原因",
+                "Windows 的事件紀錄讀不到，所以這次沒辦法分析當機、自己重開機或突然關機。下面「沒讀到的項目」有錯誤原因。",
+                "可能是權限不足，或 Windows 事件記錄服務沒有執行。",
+                [
+                    "按「完整檢測」，在 Windows 的詢問按「是」再試一次",
+                    "按 Win+R 輸入 services.msc，確認「Windows Event Log」服務是「執行中」",
+                    "也可以到「工具」→「可靠性監視器」直接看 Windows 記下的當機時間軸",
+                ], "當機與重開機"));
+        else if (!findings.Any(f => f.Severity is Severity.Critical or Severity.Warning))
             findings.Add(new Finding(Severity.Good, "最近 30 天沒有發現明顯問題",
                 "事件紀錄裡沒有不正常關機、藍屏或硬體錯誤，硬碟與裝置狀態也正常。", "", [], "總結"));
         return findings.OrderBy(f => f.Severity).ToList();

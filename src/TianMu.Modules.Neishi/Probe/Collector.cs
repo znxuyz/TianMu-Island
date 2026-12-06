@@ -112,7 +112,7 @@ internal static class Collector
         });
 
         progress?.Report("讀取事件紀錄（最近 30 天）…");
-        Try(s, "系統事件紀錄", () => ReadEvents(s));
+        ReadEvents(s);
 
         progress?.Report("尋找當機傾印檔…");
         Try(s, "當機傾印檔", () => ReadDumps(s, admin), quiet: true);
@@ -147,18 +147,44 @@ internal static class Collector
     private static void ReadEvents(Snapshot s)
     {
         long ms = (long)Diagnosis.Window.TotalMilliseconds;
-        string ids = string.Join(" or ", SystemIds.Select(i => $"EventID={i}"));
-        Read(s, "System", $"*[System[({ids}) and TimeCreated[timediff(@SystemTime) <= {ms}]]]");
-        Read(s, "Application", $"*[System[(EventID=1000 or EventID=1002) and TimeCreated[timediff(@SystemTime) <= {ms}]]]");
+        int ok = 0, failed = 0;
+        string? error = null;
+        // Windows 的事件查詢一次能放的條件有上限（太多會回「指定的查詢無效」），所以分批查
+        foreach (var query in Queries(SystemIds, ms).Select(q => ("System", q)).Append(("Application", Queries([1000, 1002], ms).Single())))
+        {
+            try { Read(s, query.Item1, query.Item2); ok++; }
+            catch (Exception e) when (e is EventLogException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                failed++;
+                error ??= e.Message.Trim();
+                Debug.WriteLine($"[內視] 事件查詢失敗：{query.Item2}\n{e}");
+            }
+        }
+        s.EventsRead = ok > 0;
+        if (failed > 0) s.Gaps.Add($"系統事件紀錄：有 {failed} 組查詢讀不到（{error}）");
 
         // 每次不正常關機前「最後一筆紀錄」的時間，用來推算當機大約幾點發生
         foreach (var boot in s.Events.Where(e => e.Is("Kernel-Power", 41) || e.Is("EventLog", 6008)).Select(e => e.Time).Distinct().ToList())
         {
-            string iso = boot.AddMinutes(-1).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
-            var q = new EventLogQuery("System", PathType.LogName, $"*[System[TimeCreated[@SystemTime < '{iso}']]]") { ReverseDirection = true };
-            using var reader = new EventLogReader(q);
-            using var last = reader.ReadEvent();
-            if (last?.TimeCreated is { } t) s.Events.Add(new SysEvent(t, "LastSeen", 0, "System", new Dictionary<string, string>()));
+            try
+            {
+                string iso = boot.AddMinutes(-1).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
+                var q = new EventLogQuery("System", PathType.LogName, $"*[System[TimeCreated[@SystemTime < '{iso}']]]") { ReverseDirection = true };
+                using var reader = new EventLogReader(q);
+                using var last = reader.ReadEvent();
+                if (last?.TimeCreated is { } t) s.Events.Add(new SysEvent(t, "LastSeen", 0, "System", new Dictionary<string, string>()));
+            }
+            catch (Exception e) when (e is EventLogException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>把事件代碼分成一批批的查詢（每批最多 <paramref name="perQuery"/> 個，純邏輯，方便測試）。</summary>
+    public static IEnumerable<string> Queries(IReadOnlyList<int> ids, long withinMs, int perQuery = 10)
+    {
+        for (int i = 0; i < ids.Count; i += perQuery)
+        {
+            string part = string.Join(" or ", ids.Skip(i).Take(perQuery).Select(id => $"EventID={id}"));
+            yield return $"*[System[({part}) and TimeCreated[timediff(@SystemTime) <= {withinMs}]]]";
         }
     }
 

@@ -181,4 +181,26 @@ public class NeishiTests
         Assert.Contains("建議", string.Join("", f.Select(x => x.Title)) + "建議");
         Assert.Contains("1. ", md);
     }
+
+    [Fact]
+    public void Event_queries_are_split_so_windows_accepts_them()
+    {
+        var ids = Enumerable.Range(1, 32).ToList();
+        var queries = Collector.Queries(ids, 2592000000).ToList();
+        Assert.Equal(4, queries.Count);
+        Assert.All(queries, q => Assert.True(q.Split(" or ").Length <= 10));
+        Assert.All(queries, q => Assert.Contains("timediff(@SystemTime) <= 2592000000", q));
+        Assert.Contains("EventID=32", queries[^1]);
+        Assert.Single(Collector.Queries([1000, 1002], 1));
+    }
+
+    [Fact]
+    public void Unreadable_event_logs_are_not_reported_as_healthy()
+    {
+        var s = new Snapshot { TakenAt = Now, EventsRead = false };
+        var f = Diagnosis.Analyze(s);
+        Assert.DoesNotContain(f, x => x.Severity == Severity.Good);
+        Assert.Contains(f, x => x.Severity == Severity.Warning && x.Title.StartsWith("沒能讀取事件紀錄"));
+    }
 }
+

@@ -67,6 +67,9 @@ public sealed class Snapshot
     public List<Device> Devices { get; } = [];
     public List<double> ThermalC { get; } = [];
     public List<SysEvent> Events { get; } = [];
+
+    /// <summary>事件紀錄有沒有讀到（讀不到就不能說「沒有發現問題」）。</summary>
+    public bool EventsRead { get; set; } = true;
     public List<CrashDump> Dumps { get; } = [];
 
     /// <summary>防毒狀態：null 表示讀不到。</summary>
