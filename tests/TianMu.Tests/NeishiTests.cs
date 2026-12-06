@@ -202,5 +202,54 @@ public class NeishiTests
         Assert.DoesNotContain(f, x => x.Severity == Severity.Good);
         Assert.Contains(f, x => x.Severity == Severity.Warning && x.Title.StartsWith("沒能讀取事件紀錄"));
     }
+
+    [Fact]
+    public void Hypervisor_error_is_known_and_points_to_hardware()
+    {
+        var info = BugChecks.Describe(0x20001);
+        Assert.Equal("HYPERVISOR_ERROR", info.Name);
+        Assert.Equal(BugChecks.Kind.Hardware, info.Kind);
+        var s = new Snapshot { TakenAt = Now };
+        s.Events.Add(E(Now.AddDays(-1), "Microsoft-Windows-Kernel-Power", 41, ("BugcheckCode", "131073")));
+        var f = Diagnosis.Analyze(s);
+        Assert.Contains(f, x => x.Title.Contains("硬體不穩"));
+        Assert.Contains(f, x => x.Title.Contains("HYPERVISOR_ERROR"));
+    }
+
+    [Fact]
+    public void Healthy_ntfs_notices_are_not_counted_as_disk_errors()
+    {
+        var s = new Snapshot { TakenAt = Now };
+        for (int i = 0; i < 20; i++) s.Events.Add(new SysEvent(Now.AddHours(-i), "Microsoft-Windows-Ntfs", 98, "System", new Dictionary<string, string>(), "", Level: 4));
+        Assert.DoesNotContain(Diagnosis.Analyze(s), x => x.Title.StartsWith("硬碟讀寫錯誤"));
+        s.Events.Add(new SysEvent(Now.AddHours(-1), "Microsoft-Windows-Ntfs", 98, "System", new Dictionary<string, string>(), "", Level: 2));
+        Assert.Contains(Diagnosis.Analyze(s), x => x.Title == "硬碟讀寫錯誤 1 筆");
+    }
+
+    [Fact]
+    public void Whea_sources_cores_and_restart_reasons_read_naturally()
+    {
+        Assert.Equal("處理器機器檢查（已修正）", Diagnosis.WheaSource("1"));
+        Assert.Contains("PCIe", Diagnosis.WheaSource("4"));
+        var s = new Snapshot { TakenAt = Now };
+        for (int i = 0; i < 5; i++) s.Events.Add(E(Now.AddHours(-i), "Microsoft-Windows-WHEA-Logger", 19, ("ErrorSource", "1"), ("ApicId", "6"), ("MCABank", "5")));
+        var whea = Assert.Single(Diagnosis.Analyze(s), x => x.Title.StartsWith("硬體錯誤紀錄"));
+        Assert.Contains("處理器機器檢查（已修正） ×5", whea.Detail);
+        Assert.Contains("APIC 6 ×5", whea.Detail);
+
+        Assert.Equal("你從開始功能表按了重新啟動", Diagnosis.PlannedLabel("StartMenuExperienceHost.exe", false));
+        Assert.Equal("記憶體檢測要求重新啟動", Diagnosis.PlannedLabel("mdsched.exe", false));
+        Assert.Contains("ADU.exe", Diagnosis.PlannedLabel("ADU.exe", false));
+        Assert.True(Collector.IsInsider("26300.1000.amd64fre.ge_prerelease.251101-1400"));
+        Assert.False(Collector.IsInsider("26100.1.amd64fre.ge_release.240331-1435"));
+    }
+
+    [Fact]
+    public void Insider_build_is_flagged_when_there_are_crashes()
+    {
+        var s = new Snapshot { TakenAt = Now, InsiderBuild = true, BuildLab = "26300.ge_prerelease" };
+        s.Events.Add(E(Now.AddDays(-1), "Microsoft-Windows-Kernel-Power", 41, ("BugcheckCode", "0")));
+        Assert.Contains(Diagnosis.Analyze(s), x => x.Title.Contains("測試版") && x.Severity == Severity.Warning);
+    }
 }
 

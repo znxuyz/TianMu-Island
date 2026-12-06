@@ -15,9 +15,13 @@ public sealed record Finding(Severity Severity, string Title, string Detail, str
 }
 
 /// <summary>一筆 Windows 事件（只留判斷需要的欄位）。</summary>
-public sealed record SysEvent(DateTime Time, string Provider, int Id, string Log, IReadOnlyDictionary<string, string> Data, string Message = "")
+/// <param name="Level">1 重大、2 錯誤、3 警告、4 資訊（0 表示未知，當成錯誤看待）。</param>
+public sealed record SysEvent(DateTime Time, string Provider, int Id, string Log, IReadOnlyDictionary<string, string> Data, string Message = "", int Level = 0)
 {
     public string Get(string name) => Data.TryGetValue(name, out var v) ? v : "";
+
+    /// <summary>錯誤或警告等級（資訊類的不算問題）。</summary>
+    public bool IsProblem => Level is 0 or 1 or 2 or 3;
 
     public bool Is(string providerContains, params int[] ids) =>
         Provider.Contains(providerContains, StringComparison.OrdinalIgnoreCase) && ids.Contains(Id);
@@ -70,6 +74,10 @@ public sealed class Snapshot
 
     /// <summary>事件紀錄有沒有讀到（讀不到就不能說「沒有發現問題」）。</summary>
     public bool EventsRead { get; set; } = true;
+
+    /// <summary>是不是 Windows 測試版（Insider）。</summary>
+    public bool InsiderBuild { get; set; }
+    public string BuildLab { get; set; } = "";
     public List<CrashDump> Dumps { get; } = [];
 
     /// <summary>防毒狀態：null 表示讀不到。</summary>

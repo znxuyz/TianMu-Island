@@ -33,8 +33,9 @@ public static class Diagnosis
             bool update = UpdateProcesses.Any(proc.Contains) || e.Get("param3").Contains("Windows Update", StringComparison.OrdinalIgnoreCase);
             string who = Path.GetFileName(e.Get("param1").Split(' ')[0]);
             string type = e.Get("param5");
+            bool off = type.Contains("power off", StringComparison.OrdinalIgnoreCase) || type.Contains("關機");
             result.Add(new Episode(e.Time, null, update ? EpisodeKind.WindowsUpdate : EpisodeKind.PlannedByApp, 0,
-                update ? "Windows Update 安裝更新後自動重新啟動" : $"由「{(who.Length > 0 ? who : "某個程式")}」要求{(type.Contains("power off", StringComparison.OrdinalIgnoreCase) || type.Contains("關機") ? "關機" : "重新啟動")}（{e.Get("param3")}）"));
+                update ? "Windows Update 安裝更新後自動重新啟動" : PlannedLabel(who, off)));
         }
 
         // 2) 不正常關機：Kernel-Power 41、EventLog 6008（同一次開機的合併）
@@ -84,6 +85,23 @@ public static class Diagnosis
         return result.OrderByDescending(e => e.BootTime).ToList();
     }
 
+    /// <summary>計畫中的重開機是誰按的（純邏輯，方便測試）。</summary>
+    public static string PlannedLabel(string process, bool powerOff)
+    {
+        string act = powerOff ? "關機" : "重新啟動";
+        return process.ToLowerInvariant() switch
+        {
+            "startmenuexperiencehost.exe" => $"你從開始功能表按了{act}",
+            "winlogon.exe" => $"從登入畫面或 Ctrl+Alt+Del 選單{act}（也可能是開始功能表的後續步驟）",
+            "systemsettings.exe" => $"你在 Windows 設定裡按了{act}",
+            "mdsched.exe" => "記憶體檢測要求重新啟動",
+            "explorer.exe" => $"你從桌面{act}",
+            "shutdown.exe" => $"用 shutdown 指令{act}",
+            "" => $"某個程式要求{act}",
+            _ => $"由「{process}」要求{act}（多半是安裝程式或驅動更新）",
+        };
+    }
+
     /// <summary>「0x0000009f」「159」都看得懂。</summary>
     public static uint ParseCode(string? s)
     {
@@ -94,11 +112,36 @@ public static class Diagnosis
         return ulong.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var d) ? (uint)(d & 0xFFFFFFFF) : 0;
     }
 
+    /// <summary>WHEA 錯誤來源代碼的白話（Windows 的 WHEA_ERROR_SOURCE_TYPE）。</summary>
+    public static string WheaSource(string code) => code.Trim() switch
+    {
+        "0" => "處理器機器檢查（無法修正）",
+        "1" => "處理器機器檢查（已修正）",
+        "2" => "平台已修正錯誤",
+        "3" => "NMI 中斷",
+        "4" => "PCIe 裝置（顯示卡、SSD、網卡）",
+        "5" => "一般硬體錯誤",
+        "6" => "INIT",
+        "7" => "開機時的錯誤",
+        "8" => "SCI",
+        "11" => "PCIe 裝置（顯示卡、SSD、網卡）",
+        "" => "未知來源",
+        var c => $"來源 {c}",
+    };
+
     private static string WheaSummary(IEnumerable<SysEvent> whea)
     {
-        var parts = whea.Select(e => e.Get("ErrorSource") is { Length: > 0 } src ? src : e.Get("Component") is { Length: > 0 } c ? c : $"事件 {e.Id}")
-            .GroupBy(x => x).Select(g => g.Count() > 1 ? $"{g.Key} ×{g.Count()}" : g.Key);
-        return string.Join("、", parts);
+        var list = whea.ToList();
+        var parts = list.GroupBy(e => WheaSource(e.Get("ErrorSource"))).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} ×{g.Count()}");
+        string text = string.Join("、", parts);
+        // 處理器錯誤集中在哪個核心、哪個 MCA bank（某一核心特別多，常見於 Curve Optimizer 降壓太多或處理器本身瑕疵）
+        var cores = list.Where(e => e.Get("ApicId").Length > 0).GroupBy(e => e.Get("ApicId")).OrderByDescending(g => g.Count()).Take(3)
+            .Select(g => $"APIC {g.Key} ×{g.Count()}").ToList();
+        var banks = list.Where(e => e.Get("MCABank").Length > 0).GroupBy(e => e.Get("MCABank")).OrderByDescending(g => g.Count()).Take(3)
+            .Select(g => $"Bank {g.Key} ×{g.Count()}").ToList();
+        if (cores.Count > 0) text += $"；核心：{string.Join("、", cores)}";
+        if (banks.Count > 0) text += $"；MCA：{string.Join("、", banks)}";
+        return text;
     }
 
     // ═══════════════════════ 總判斷 ═══════════════════════
@@ -111,7 +154,8 @@ public static class Diagnosis
         var episodes = Episodes(events, s.Dumps.Where(d => d.Time >= since).ToList());
 
         AddEpisodeFindings(findings, episodes);
-        AddEventFindings(findings, events);
+        AddEventFindings(findings, events, s.Dumps);
+        AddSystemFindings(findings, s, episodes);
         AddHardwareFindings(findings, s);
         AddSecurityFindings(findings, s);
 
@@ -196,7 +240,7 @@ public static class Diagnosis
                 "安裝程式、驅動更新或你自己按的重新啟動，屬於正常的關機。", [], "當機與重開機"));
     }
 
-    private static void AddEventFindings(List<Finding> f, List<SysEvent> events)
+    private static void AddEventFindings(List<Finding> f, List<SysEvent> events, IReadOnlyList<CrashDump> dumps)
     {
         var whea = events.Where(e => e.Provider.Contains("WHEA-Logger", StringComparison.OrdinalIgnoreCase)).ToList();
         if (whea.Count > 0)
@@ -208,7 +252,8 @@ public static class Diagnosis
                 BugChecks.Advice(BugChecks.Kind.Hardware), "硬體"));
         }
 
-        var disk = events.Where(e => e.Is("disk", 7, 11, 51, 153) || e.Is("Ntfs", 55, 98, 137) ||
+        // Ntfs 98 在新版 Windows 多半是「磁碟區狀況良好，不需處理」的資訊，只算錯誤／警告等級的
+        var disk = events.Where(e => e.IsProblem).Where(e => e.Is("disk", 7, 11, 51, 153) || e.Is("Ntfs", 55, 98, 137) ||
                                      (e.Id == 129 && (e.Provider.Contains("stor", StringComparison.OrdinalIgnoreCase) || e.Provider.Contains("iaStor", StringComparison.OrdinalIgnoreCase) || e.Provider.Contains("nvme", StringComparison.OrdinalIgnoreCase)))).ToList();
         if (disk.Count > 0)
         {
@@ -238,7 +283,7 @@ public static class Diagnosis
                 "Windows 的可用記憶體快用完了，程式會變慢、閃退。",
                 ["關掉用不到的瀏覽器分頁與程式", "工作管理員 → 處理程序，看誰吃最多記憶體", "常態不夠用就考慮加記憶體"], "記憶體"));
 
-        var noDump = events.Where(e => e.Is("volmgr", 161, 46)).ToList();
+        var noDump = events.Where(e => e.Is("volmgr", 161, 46) && !dumps.Any(d => (d.Time - e.Time).Duration() < TimeSpan.FromMinutes(15))).ToList();
         if (noDump.Count > 0)
             f.Add(new Finding(Severity.Info, "當機時沒能寫下傾印檔",
                 $"時間：{Times(noDump.Select(e => e.Time))}",
@@ -258,7 +303,7 @@ public static class Diagnosis
         var crashes = events.Where(e => e.Is("Application Error", 1000) || e.Is("Application Hang", 1002)).ToList();
         if (crashes.Count > 0)
         {
-            var top = crashes.GroupBy(e => e.Get("param1") is { Length: > 0 } a ? a : "未知程式").OrderByDescending(g => g.Count()).Take(5)
+            var top = crashes.GroupBy(e => e.Get("AppName") is { Length: > 0 } n ? n : e.Get("param1") is { Length: > 0 } a ? a : "未知程式").OrderByDescending(g => g.Count()).Take(5)
                 .Select(g => $"{g.Key}（閃退／沒回應 {g.Count()} 次）");
             f.Add(new Finding(crashes.Count >= 20 ? Severity.Warning : Severity.Info, $"程式閃退或沒回應 {crashes.Count} 次",
                 string.Join("\n", top),
@@ -278,6 +323,31 @@ public static class Diagnosis
         (_, 129) => "儲存控制器重設",
         _ => $"{e.Provider} {e.Id}",
     };
+
+    private static void AddSystemFindings(List<Finding> f, Snapshot s, List<Episode> episodes)
+    {
+        bool crashes = episodes.Any(e => e.Kind is EpisodeKind.BlueScreen or EpisodeKind.HardwareError or EpisodeKind.Freeze or EpisodeKind.PowerLoss);
+        if (s.InsiderBuild)
+            f.Add(new Finding(crashes ? Severity.Warning : Severity.Info, "你用的是 Windows 測試版（Insider）",
+                $"組建：{s.BuildLab}",
+                "測試版的系統、虛擬化層與驅動還在開發中，比正式版容易藍屏；當機時很難分清楚是硬體還是測試版的問題。",
+                [
+                    "設定 → Windows Update → Windows 測試人員計畫 →「停止取得預覽組建」",
+                    "Dev／Canary 通道通常不能直接退回正式版，需要備份後用微軟官方的安裝媒體重新安裝正式版",
+                    "排查硬體問題時，最好先在正式版上確認還會不會當機",
+                ], "系統"));
+
+        bool hypervisor = episodes.Any(e => e.BugCheck == 0x20001);
+        if (hypervisor)
+            f.Add(new Finding(Severity.Info, "藍屏代碼 HYPERVISOR_ERROR 是什麼",
+                "Windows 11 預設開著「記憶體完整性」等虛擬化安全功能，所以處理器發生無法處理的硬體錯誤時，常常由虛擬化層先停機，代碼就變成 HYPERVISOR_ERROR（0x20001），而不是 WHEA_UNCORRECTABLE_ERROR。",
+                "它本身不是原因，真正的問題要看同時出現的 WHEA 硬體錯誤；Hyper-V、WSL、Android 模擬器、虛擬機軟體也可能觸發。",
+                [
+                    "先處理上面「硬體錯誤」的項目（還原超頻、更新 BIOS）",
+                    "暫時關閉「記憶體完整性」測試：Windows 安全性 → 裝置安全性 → 核心隔離。關掉後若改成 0x124 藍屏，就確定是硬體不穩；問題解決後記得打開",
+                    "有裝 VirtualBox、VMware、BlueStacks 等虛擬化軟體的話，先更新或移除再觀察",
+                ], "當機與重開機"));
+    }
 
     private static void AddHardwareFindings(List<Finding> f, Snapshot s)
     {

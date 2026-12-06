@@ -36,7 +36,7 @@ public static class BugChecks
         [0x139] = new("KERNEL_SECURITY_CHECK_FAILURE", "核心安全檢查失敗，多半是驅動程式或記憶體", Kind.Driver),
         [0x13A] = new("KERNEL_MODE_HEAP_CORRUPTION", "核心記憶體堆積損壞，多半是驅動程式", Kind.Driver),
         [0x154] = new("UNEXPECTED_STORE_EXCEPTION", "記憶體壓縮存放區出錯，常見於硬碟／SSD 問題", Kind.Storage),
-        [0x1E0] = new("HYPERVISOR_ERROR", "虛擬化（Hyper-V、WSL、模擬器）出錯", Kind.System),
+        [0x20001] = new("HYPERVISOR_ERROR", "Windows 的虛擬化層（記憶體完整性、Hyper-V、WSL、模擬器都會用到）遇到致命錯誤；同時有大量 WHEA 硬體錯誤時，多半是處理器不穩", Kind.Hardware),
         [0x9C] = new("MACHINE_CHECK_EXCEPTION", "處理器偵測到硬體錯誤", Kind.Hardware),
         [0x19] = new("BAD_POOL_HEADER", "記憶體配置資訊損壞，多半是驅動程式", Kind.Driver),
         [0x3D] = new("INTERRUPT_EXCEPTION_NOT_HANDLED", "中斷處理出錯，多半是驅動程式", Kind.Driver),
@@ -86,11 +86,11 @@ public static class BugChecks
         ],
         Kind.Hardware =>
         [
-            "還原所有超頻（CPU、記憶體、顯示卡），BIOS 載入預設值",
-            "檢查溫度：清灰塵、確認風扇正常、CPU 散熱膏多年沒換可以重上",
-            "更新 BIOS 到主機板官網的最新版（新版常修正穩定性問題）",
-            "桌機：電源供應器老舊或瓦數不足也會這樣，有備用電源可以交換測試",
-            "以上都做了還發生，記憶體、主機板、CPU 需要送修檢測",
+            "還原所有超頻：BIOS 載入預設值（Load Optimized Defaults）。AMD 處理器特別注意 PBO、Curve Optimizer（降壓）、主機板的「PBO Enhancement／AI 超頻」，以及記憶體的 EXPO／XMP",
+            "更新 BIOS 到主機板官網的最新版（新版的 AGESA／微碼常修正處理器穩定性問題）",
+            "用 HWiNFO（免費）看處理器溫度與「WHEA 錯誤」計數：預設值下溫度正常、錯誤還是一直增加，就是硬體本身的問題",
+            "檢查散熱：清灰塵、確認風扇正常、散熱器鎖緊；桌機電源供應器老舊或瓦數不足也會這樣",
+            "全部恢復預設、更新 BIOS 後還是發生：處理器（或主機板）在保固內送修更換",
         ],
         Kind.System =>
         [

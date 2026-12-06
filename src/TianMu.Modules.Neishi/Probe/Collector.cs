@@ -35,6 +35,12 @@ internal static class Collector
             foreach (var o in Query("SELECT Manufacturer, Product FROM Win32_BaseBoard")) s.Board = $"{Str(o, "Manufacturer")} {Str(o, "Product")}".Trim();
             foreach (var o in Query("SELECT SMBIOSBIOSVersion, ReleaseDate FROM Win32_BIOS")) { s.Bios = Str(o, "SMBIOSBIOSVersion"); s.BiosDate = Date(o, "ReleaseDate"); }
         });
+        Try(s, "Windows 版本", () =>
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+            s.BuildLab = key?.GetValue("BuildLabEx") as string ?? key?.GetValue("BuildLab") as string ?? "";
+            s.InsiderBuild = IsInsider(s.BuildLab);
+        }, quiet: true);
         Try(s, "處理器", () =>
         {
             foreach (var o in Query("SELECT Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed, LoadPercentage FROM Win32_Processor"))
@@ -178,6 +184,9 @@ internal static class Collector
         }
     }
 
+    /// <summary>測試版的組建標籤帶有 prerelease（例如「26300.1000.amd64fre.ge_prerelease.…」）。</summary>
+    public static bool IsInsider(string buildLab) => buildLab.Contains("prerelease", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>把事件代碼分成一批批的查詢（每批最多 <paramref name="perQuery"/> 個，純邏輯，方便測試）。</summary>
     public static IEnumerable<string> Queries(IReadOnlyList<int> ids, long withinMs, int perQuery = 10)
     {
@@ -204,7 +213,7 @@ internal static class Collector
                 {
                     try { message = r.FormatDescription() ?? ""; } catch (Exception) { }
                 }
-                s.Events.Add(new SysEvent(time, provider, r.Id, log, data, message));
+                s.Events.Add(new SysEvent(time, provider, r.Id, log, data, message, r.Level ?? 0));
             }
         }
     }
