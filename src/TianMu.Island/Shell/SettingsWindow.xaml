@@ -132,7 +132,7 @@
                         <Border x:Name="Bg" CornerRadius="10" Padding="14,9" Background="Transparent">
                             <Grid>
                                 <Border x:Name="Bar" Width="3" CornerRadius="1.5" HorizontalAlignment="Left" Margin="-10,2,0,2"
-                                        Background="{StaticResource MiaoJinBrush}" Visibility="Hidden" />
+                                        Background="{StaticResource GoldGradientVerticalBrush}" Visibility="Hidden" />
                                 <TextBlock x:Name="Label" Text="{TemplateBinding Content}" FontFamily="{StaticResource SerifFont}"
                                            FontWeight="Bold" FontSize="14" Foreground="{StaticResource TextSecondaryBrush}" />
                             </Grid>

@@ -196,8 +196,8 @@
                                    Text="00:00"
                                    HorizontalAlignment="Right" VerticalAlignment="Center"
                                    Margin="0,0,16,0"
-                                   FontFamily="{StaticResource SerifMediumFont}"
-                                   FontSize="14"
+                                   FontFamily="{StaticResource SerifLightFont}"
+                                   FontSize="14.5"
                                    Typography.NumeralAlignment="Tabular"
                                    Foreground="{StaticResource TextSecondaryBrush}" />
                     </Grid>
@@ -211,7 +211,7 @@
                             </Ellipse.Effect>
                         </Ellipse>
                         <TextBlock x:Name="VerticalClockText" Margin="0,12,0,0" HorizontalAlignment="Center"
-                                   TextAlignment="Center" FontFamily="{StaticResource SerifMediumFont}" FontSize="13"
+                                   TextAlignment="Center" FontFamily="{StaticResource SerifLightFont}" FontSize="13.5"
                                    LineHeight="17" LineStackingStrategy="BlockLineHeight"
                                    Typography.NumeralAlignment="Tabular"
                                    Foreground="{StaticResource TextSecondaryBrush}" />
@@ -236,14 +236,15 @@
                             <TextBlock x:Name="TitleText"
                                        Text="天幕島"
                                        HorizontalAlignment="Center"
-                                       FontFamily="{StaticResource SerifMediumFont}"
-                                       FontSize="38"
+                                       FontFamily="{StaticResource SerifLightFont}"
+                                       FontSize="40"
                                        Typography.NumeralAlignment="Tabular"
                                        Foreground="{StaticResource YueBaiBrush}" />
                             <TextBlock x:Name="SubtitleText"
                                        Text="靈台初開"
                                        HorizontalAlignment="Center"
-                                       Margin="0,6,0,0"
+                                       Margin="0,8,0,0"
+                                       FontFamily="{StaticResource SerifMediumFont}"
                                        FontSize="13"
                                        Foreground="{StaticResource TextSecondaryBrush}" />
                         </StackPanel>

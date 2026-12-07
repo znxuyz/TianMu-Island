@@ -28,7 +28,7 @@
     <!-- 文字與線的層級：主文（月白）/ 次文（墨灰）/ 提示 / 分隔線 / 底軌 -->
     <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF8A8B96" />
     <SolidColorBrush x:Key="TextTertiaryBrush" Color="#FF5F606B" />
-    <SolidColorBrush x:Key="HairlineBrush" Color="#993A3B45" />
+    <SolidColorBrush x:Key="HairlineBrush" Color="#0AFFFFFF" />
     <SolidColorBrush x:Key="TrackBrush" Color="#FF2C2D36" />
     <SolidColorBrush x:Key="HoverFillBrush" Color="#0FFFFFFF" />
     <SolidColorBrush x:Key="GoldFillBrush" Color="#1CCBAA67" />
@@ -53,16 +53,26 @@
 
     <!-- 描金頂線：暗金 → 亮金 → 霧金，兩端淡入淡出，只有一道 1px 的光 -->
     <LinearGradientBrush x:Key="TopHairlineBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#00FFFFFF" Offset="0" />
         <GradientStop Color="#00B89753" Offset="0.10" />
         <GradientStop Color="#B3B89753" Offset="0.28" />
         <GradientStop Color="#F2E6C687" Offset="0.5" />
         <GradientStop Color="#A6CDBB8F" Offset="0.72" />
         <GradientStop Color="#00CDBB8F" Offset="0.90" />
+        <GradientStop Color="#00FFFFFF" Offset="1" />
+    </LinearGradientBrush>
+
+    <!-- 直向描金（選中狀態的左側光條） -->
+    <LinearGradientBrush x:Key="GoldGradientVerticalBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="{StaticResource MiaoJinBrightColor}" Offset="0" />
+        <GradientStop Color="{StaticResource MiaoJinDarkColor}" Offset="1" />
     </LinearGradientBrush>
 
     <!-- ═══ 字 ═══ -->
     <!-- 宋體：內嵌思源宋體（只含介面用到的字），缺字時退回微軟正黑體 -->
     <FontFamily x:Key="SerifFont">pack://application:,,,/TianMuIsland;component/Assets/Fonts/#Noto Serif TC, Microsoft JhengHei UI</FontFamily>
+    <!-- 宋體細字重：時鐘與大字，筆畫細而空靈（搭配 FontWeight="Normal" 使用） -->
+    <FontFamily x:Key="SerifLightFont">pack://application:,,,/TianMuIsland;component/Assets/Fonts/#Noto Serif TC Light, Microsoft JhengHei UI Light, Microsoft JhengHei UI</FontFamily>
     <!-- 宋體中字重：時間與數字（搭配 FontWeight="Normal" 使用） -->
     <FontFamily x:Key="SerifMediumFont">pack://application:,,,/TianMuIsland;component/Assets/Fonts/#Noto Serif TC Medium, Microsoft JhengHei UI</FontFamily>
     <!-- 黑體：動態內容（歌名、訊息），用系統字型確保任何字都顯示得出來 -->
@@ -98,6 +108,7 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Track" Property="Background" Value="{StaticResource GoldGradientBrush}" />
+                            <Setter TargetName="Track" Property="BorderBrush" Value="#59E6C687" />
                             <Setter TargetName="Thumb" Property="Fill" Value="{StaticResource XuanQiBrush}" />
                             <Trigger.EnterActions>
                                 <BeginStoryboard>

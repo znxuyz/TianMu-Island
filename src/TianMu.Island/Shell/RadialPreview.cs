@@ -15,15 +15,15 @@ public sealed class RadialPreview : FrameworkElement
         nameof(Labels), typeof(IReadOnlyList<string>), typeof(RadialPreview),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, (d, _) => ((RadialPreview)d).Replay()));
 
-    private static readonly Color Gold = Color.FromRgb(0xC8, 0xA8, 0x69);
-    private static readonly Color Moon = Color.FromRgb(0xEC, 0xE6, 0xD8);
-    private static readonly Brush Face = Frozen(new SolidColorBrush(Color.FromRgb(0x1D, 0x17, 0x12)));
-    private static readonly Pen Edge = Frozen(new Pen(Frozen(new SolidColorBrush(Color.FromArgb(0x47, Gold.R, Gold.G, Gold.B))), 1));
+    private static readonly Color Gold = Color.FromRgb(0xCB, 0xAA, 0x67);
+    private static readonly Color Moon = Color.FromRgb(0xEC, 0xE9, 0xE3);
+    private static readonly Brush Face = Frozen(new SolidColorBrush(Color.FromRgb(0x18, 0x1A, 0x23)));
+    private static readonly Pen Edge = Frozen(new Pen(Frozen(new LinearGradientBrush(Color.FromArgb(0x8C, 0xE6, 0xC6, 0x87), Color.FromArgb(0x40, 0xB8, 0x97, 0x53), 90)), 0.8));
     private static readonly Brush HubFill = Frozen(new RadialGradientBrush(Color.FromRgb(0x26, 0x25, 0x2D), Color.FromRgb(0x0D, 0x0E, 0x12)) { GradientOrigin = new Point(0.5, 0.4) });
-    private static readonly Pen HubRing = Frozen(new Pen(Frozen(new SolidColorBrush(Color.FromArgb(0x8C, Gold.R, Gold.G, Gold.B))), 1));
+    private static readonly Pen HubRing = Frozen(new Pen(Frozen(new SolidColorBrush(Color.FromArgb(0x8C, Gold.R, Gold.G, Gold.B))), 0.8));
 
-    private static readonly Brush Plate = Frozen(new RadialGradientBrush(Color.FromRgb(0xF1, 0xEB, 0xDD), Color.FromRgb(0xDD, 0xD3, 0xBE)) { GradientOrigin = new Point(0.5, 0.35) });
-    private static readonly Pen PlateEdge = Frozen(new Pen(Frozen(new SolidColorBrush(Color.FromArgb(0xB3, Gold.R, Gold.G, Gold.B))), 1.5));
+    private static readonly Brush Plate = Frozen(new RadialGradientBrush(Color.FromArgb(0xEB, 0x1A, 0x1C, 0x27), Color.FromArgb(0xEB, 0x14, 0x16, 0x1F)) { GradientOrigin = new Point(0.5, 0.35) });
+    private static readonly Pen PlateEdge = Frozen(new Pen(Frozen(new LinearGradientBrush(Color.FromArgb(0xB3, 0xE6, 0xC6, 0x87), Color.FromArgb(0x4D, 0xB8, 0x97, 0x53), 90)), 0.8));
 
     private readonly bool _animate = SystemParameters.ClientAreaAnimation;
     private TimeSpan? _start;
@@ -93,7 +93,7 @@ public sealed class RadialPreview : FrameworkElement
         var c = new Point(ActualWidth / 2 / k, ActualHeight / 2 / k);
         dc.PushTransform(new ScaleTransform(k, k));
 
-        // 淺色底盤（與真正的法陣盤相同）
+        // 墨玉底盤（與真正的法陣盤相同）
         double plateR = RadialGeometry.OuterRadius + 14;
         dc.PushOpacity(RadialGeometry.HubOpacity(ms));
         dc.DrawEllipse(Plate, PlateEdge, c, plateR, plateR);
@@ -122,7 +122,7 @@ public sealed class RadialPreview : FrameworkElement
         // 金線與筆尖
         double f = RadialGeometry.OutlineProgress(ms);
         double fade = ms > RadialGeometry.SweepMs + 300 ? Math.Max(0.3, 0.9 - (ms - RadialGeometry.SweepMs - 300) / 700) : 0.9;
-        var gold = new Pen(new SolidColorBrush(Color.FromArgb((byte)(255 * fade), Gold.R, Gold.G, Gold.B)), 1.6);
+        var gold = new Pen(new SolidColorBrush(Color.FromArgb((byte)(255 * fade), 0xE6, 0xC6, 0x87)), 1.1);
         double s0 = RadialGeometry.StartAngle(n), s1 = RadialGeometry.SweepAngle(ms, n);
         if (f >= 1) dc.DrawEllipse(null, gold, c, ringR, ringR);
         else if (f > 0)

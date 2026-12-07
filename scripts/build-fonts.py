@@ -22,7 +22,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 OUT = SRC / "TianMu.Island" / "Assets" / "Fonts"
-WEIGHTS = {500: "NotoSerifTC-Medium.ttf", 700: "NotoSerifTC-Bold.ttf"}
+WEIGHTS = {300: "NotoSerifTC-Light.ttf", 500: "NotoSerifTC-Medium.ttf", 700: "NotoSerifTC-Bold.ttf"}
 
 # 一定要有的字：數字、時間符號、常用標點
 BASE = "0123456789:：·・、，。！？「」『』（）()…—-+/ v.%年月日時"
@@ -78,6 +78,10 @@ def subset_locally(data: bytes, text: str) -> bytes:
     sub = subset.Subsetter(options)
     sub.populate(text=text)
     sub.subset(font)
+    # 拿掉「排版家族」名稱（16/17/21/22）：只留各字重獨立的家族名（「Noto Serif TC Medium」「Noto Serif TC Light」），
+    # 與 Google 回傳的子集一致，介面用名稱指定字重才不會對不到
+    names = font["name"]
+    names.names = [n for n in names.names if n.nameID not in (16, 17, 21, 22)]
     out = io.BytesIO()
     font.save(out)
     return out.getvalue()

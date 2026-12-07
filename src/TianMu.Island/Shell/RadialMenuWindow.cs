@@ -41,15 +41,18 @@ internal sealed class RadialMenuWindow : Window
     private const double Side = 420;
     private const double HoverPush = 7;
 
-    private static readonly Color Gold = Color.FromRgb(0xC8, 0xA8, 0x69);
-    private static readonly Color GoldHi = Color.FromRgb(0xF0, 0xDC, 0xA8);
-    private static readonly Color Moon = Color.FromRgb(0xEC, 0xE6, 0xD8);
+    private static readonly Color Gold = Color.FromRgb(0xCB, 0xAA, 0x67);
+    private static readonly Color GoldHi = Color.FromRgb(0xE6, 0xC6, 0x87);
+    private static readonly Color Moon = Color.FromRgb(0xEC, 0xE9, 0xE3);
     private static readonly Color Cinnabar = Color.FromRgb(0xE3, 0x9A, 0x8C);
-    private static readonly Brush Face = Frozen(Color.FromRgb(0x1D, 0x17, 0x12));
-    private static readonly Brush FaceHot = Frozen(Color.FromRgb(0x3A, 0x2C, 0x1A));
-    private static readonly Brush FaceTarget = Frozen(Color.FromRgb(0x4A, 0x1F, 0x17));
-    private static readonly Brush Edge = Frozen(Color.FromArgb(0x47, 0xC8, 0xA8, 0x69));
-    private static readonly Brush EdgeHot = Frozen(Gold);
+    private static readonly Color CaptionColor = Color.FromRgb(0x8A, 0x8B, 0x96);   // 副標題：墨灰，拉開主次
+    private const double LineWidth = 0.8;                                      // 格線：細如金絲
+    private static readonly Brush Face = Frozen(Color.FromRgb(0x18, 0x1A, 0x23));
+    private static readonly Brush FaceHot = Frozen(Color.FromRgb(0x2A, 0x27, 0x24));
+    private static readonly Brush FaceTarget = Frozen(Color.FromRgb(0x3E, 0x1F, 0x1C));
+    // 暗金漸層的格線：上緣稍亮、下緣沉下去，不再像一圈車輪
+    private static readonly Brush Edge = Frozen(new LinearGradientBrush(Color.FromArgb(0x8C, 0xE6, 0xC6, 0x87), Color.FromArgb(0x40, 0xB8, 0x97, 0x53), 90));
+    private static readonly Brush EdgeHot = Frozen(new LinearGradientBrush(Color.FromRgb(0xE6, 0xC6, 0x87), Color.FromRgb(0xB8, 0x97, 0x53), 90));
 
     private readonly RadialContext _ctx;
     private readonly double _scale;
@@ -138,17 +141,17 @@ internal sealed class RadialMenuWindow : Window
         Canvas.SetTop(shadow, _c.Y - shadowR);
         _root.Children.Add(shadow);
 
-        // 淺色底盤（宣紙色，像裱畫的襯紙）：扇區之間的縫露出淺色，盤面與後面的畫面一眼分開
+        // 底盤：帶一點深藍的墨玉（#14161F，約 92% 不透明），盤面與後面的畫面分開，又不搶眼
         double plateR = RadialGeometry.OuterRadius + 14;
         _plate = new Ellipse
         {
             Width = plateR * 2, Height = plateR * 2, IsHitTestVisible = false,
-            Fill = Frozen(new RadialGradientBrush(Color.FromRgb(0xF1, 0xEB, 0xDD), Color.FromRgb(0xDD, 0xD3, 0xBE))
+            Fill = Frozen(new RadialGradientBrush(Color.FromArgb(0xEB, 0x1A, 0x1C, 0x27), Color.FromArgb(0xEB, 0x14, 0x16, 0x1F))
             {
                 GradientOrigin = new Point(0.5, 0.35),
             }),
-            Stroke = Frozen(Color.FromArgb(0xB3, 0xC8, 0xA8, 0x69)),
-            StrokeThickness = 1.5,
+            Stroke = Frozen(new LinearGradientBrush(Color.FromArgb(0xB3, 0xE6, 0xC6, 0x87), Color.FromArgb(0x4D, 0xB8, 0x97, 0x53), 90)),
+            StrokeThickness = LineWidth,
         };
         Canvas.SetLeft(_plate, _c.X - plateR);
         Canvas.SetTop(_plate, _c.Y - plateR);
@@ -162,8 +165,8 @@ internal sealed class RadialMenuWindow : Window
 
         _outline = new Path
         {
-            Stroke = new SolidColorBrush(Gold),
-            StrokeThickness = 1.6,
+            Stroke = new SolidColorBrush(GoldHi),
+            StrokeThickness = 1.1,
             StrokeDashArray = new DoubleCollection { 0, 9999 },
             IsHitTestVisible = false,
         };
@@ -211,7 +214,7 @@ internal sealed class RadialMenuWindow : Window
         hubText.Children.Add(_hubTitle);
         hubText.Children.Add(_hubCaption);
         var hubFill = new RadialGradientBrush(Color.FromRgb(0x26, 0x25, 0x2D), Color.FromRgb(0x0D, 0x0E, 0x12)) { GradientOrigin = new Point(0.5, 0.4) };
-        _hubRing = new Ellipse { Margin = new Thickness(4), Stroke = new SolidColorBrush(Color.FromArgb(0x8C, Gold.R, Gold.G, Gold.B)), StrokeThickness = 1 };
+        _hubRing = new Ellipse { Margin = new Thickness(4), Stroke = new SolidColorBrush(Color.FromArgb(0x8C, Gold.R, Gold.G, Gold.B)), StrokeThickness = LineWidth };
         _hub = new Grid { Width = RadialGeometry.HubRadius * 2, Height = RadialGeometry.HubRadius * 2 };
         _hub.Children.Add(new Ellipse { Fill = hubFill });
         _hub.Children.Add(_hubRing);
@@ -613,7 +616,7 @@ internal sealed class RadialMenuWindow : Window
         for (int i = 0; i < n; i++)
         {
             var (a0, a1, mid) = RadialGeometry.SliceAngles(i, n);
-            var shape = new Path { Fill = Face, Stroke = Edge, StrokeThickness = 1 };
+            var shape = new Path { Fill = Face, Stroke = Edge, StrokeThickness = LineWidth, StrokeLineJoin = PenLineJoin.Round };
             bool latin = entries[i].Label.All(ch => ch < 0x2E80);
             var label = new TextBlock
             {
@@ -621,18 +624,19 @@ internal sealed class RadialMenuWindow : Window
                 FontFamily = latin ? (FontFamily)Application.Current.FindResource("SansFont") : (FontFamily)Application.Current.FindResource("SerifFont"),
                 FontWeight = latin ? FontWeights.SemiBold : FontWeights.Bold,
                 FontSize = latin ? 14 : 15,
-                Foreground = Frozen(entries[i].Tone ?? Moon),
+                Foreground = Frozen(Moon),                     // 主標題一律月白
                 HorizontalAlignment = HorizontalAlignment.Center,
             };
             var caption = new TextBlock
             {
                 Text = entries[i].Caption,
-                FontSize = 9.5,
-                Foreground = new SolidColorBrush(Color.FromArgb(0x61, Moon.R, Moon.G, Moon.B)),
+                FontSize = 8.5,
+                Foreground = Frozen(CaptionColor),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 TextAlignment = TextAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
-                MaxWidth = 74,
+                MaxWidth = 64,                                 // 窄一點，字不會貼到格線
+                Margin = new Thickness(0, 3, 0, 0),
             };
             var labels = new StackPanel { IsHitTestVisible = false };
             labels.Children.Add(label);

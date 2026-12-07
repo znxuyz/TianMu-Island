@@ -23,6 +23,9 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- 視窗四周一道極細的微光邊（不攔滑鼠） -->
+        <Border Grid.RowSpan="8" BorderThickness="1" BorderBrush="{DynamicResource RimLightBrush}" IsHitTestVisible="False" Panel.ZIndex="5" />
+
         <!-- 標頭 -->
         <Grid Margin="28,18,12,6">
             <Grid.ColumnDefinitions>
@@ -62,7 +65,7 @@
                     <Border x:Name="UsedBar" CornerRadius="3" HorizontalAlignment="Left" Width="0">
                         <Border.Style>
                             <Style TargetType="Border">
-                                <Setter Property="Background" Value="{DynamicResource MiaoJinBrush}" />
+                                <Setter Property="Background" Value="{DynamicResource GoldGradientBrush}" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding DiskLow}" Value="True">
                                         <Setter Property="Background" Value="{DynamicResource ZhuShaBrush}" />
