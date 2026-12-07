@@ -667,7 +667,8 @@ internal sealed class RadialMenuWindow : Window
         int n = _slices.Count;
         double ringR = RadialGeometry.OuterRadius + 6, len = 2 * Math.PI * ringR;
         double f = RadialGeometry.OutlineProgress(ms);
-        _outline.StrokeDashArray = new DoubleCollection { len * f / 1.2, len };
+        // 虛線長度以線寬為單位；畫滿時取消虛線，避免起點前留缺口
+        _outline.StrokeDashArray = f >= 1 ? null : new DoubleCollection { len * f / _outline.StrokeThickness, len };
         _outline.Opacity = ms > RadialGeometry.SweepMs + 300 ? Math.Max(0.3, 0.9 - (ms - RadialGeometry.SweepMs - 300) / 700) : 0.9;
         double sweep = RadialGeometry.SweepAngle(ms, n);
         Canvas.SetLeft(_tip, _c.X + ringR * Math.Cos(sweep) - _tip.Width / 2);
