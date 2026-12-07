@@ -76,16 +76,16 @@ public class AmbienceTests
     [Fact]
     public void Day_night_hits_anchor_colors()
     {
-        Assert.Equal(Color.FromRgb(0x14, 0x16, 0x1B), DayNight.ColorsAt(TimeSpan.Zero).Top);
-        Assert.Equal(Color.FromRgb(0x1C, 0x19, 0x15), DayNight.ColorsAt(TimeSpan.FromHours(6)).Top);
-        Assert.Equal(Color.FromRgb(0x21, 0x1B, 0x13), DayNight.ColorsAt(TimeSpan.FromHours(12)).Top);
+        Assert.Equal(Color.FromRgb(0x16, 0x18, 0x1F), DayNight.ColorsAt(TimeSpan.Zero).Top);
+        Assert.Equal(Color.FromRgb(0x1A, 0x1B, 0x22), DayNight.ColorsAt(TimeSpan.FromHours(6)).Top);
+        Assert.Equal(Color.FromRgb(0x1D, 0x1D, 0x22), DayNight.ColorsAt(TimeSpan.FromHours(12)).Top);
     }
 
     [Fact]
     public void Day_night_blends_between_anchors()
     {
         var nineAm = DayNight.ColorsAt(TimeSpan.FromHours(9)).Top;
-        Assert.InRange(nineAm.R, 0x1C, 0x21);
+        Assert.InRange(nineAm.R, 0x1A, 0x1D);
         Assert.Equal(DayNight.ColorsAt(TimeSpan.Zero), DayNight.ColorsAt(TimeSpan.FromHours(24)));
     }
 }

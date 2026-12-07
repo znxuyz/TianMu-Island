@@ -53,19 +53,19 @@ public static class Magnet
 }
 
 /// <summary>
-/// 晝夜變色：玄漆的色溫隨時辰極輕微地流轉。
-///   子夜偏墨藍、卯時清晨回到本色、午時偏暖、酉時黃昏帶一點赭紅。
+/// 晝夜變色：墨玉的色溫隨時辰極輕微地流轉。
+///   子夜偏墨藍、卯時清晨回到本色、午時略暖、酉時黃昏帶一點紫赭。
 /// 變化刻意壓得很低，只有長時間看才感覺得到。
 /// </summary>
 public static class DayNight
 {
     private static readonly (double Hour, Color Top, Color Body)[] Anchors =
     [
-        (0, Color.FromRgb(0x14, 0x16, 0x1B), Color.FromRgb(0x0B, 0x0C, 0x0F)),   // 子：墨藍
-        (6, Color.FromRgb(0x1C, 0x19, 0x15), Color.FromRgb(0x0E, 0x0C, 0x0A)),   // 卯：本色
-        (12, Color.FromRgb(0x21, 0x1B, 0x13), Color.FromRgb(0x10, 0x0D, 0x09)),  // 午：暖
-        (18, Color.FromRgb(0x1F, 0x17, 0x14), Color.FromRgb(0x0F, 0x0B, 0x0A)),  // 酉：赭
-        (24, Color.FromRgb(0x14, 0x16, 0x1B), Color.FromRgb(0x0B, 0x0C, 0x0F)),  // 回到子
+        (0, Color.FromRgb(0x16, 0x18, 0x1F), Color.FromRgb(0x0D, 0x0E, 0x13)),   // 子：墨藍
+        (6, Color.FromRgb(0x1A, 0x1B, 0x22), Color.FromRgb(0x11, 0x12, 0x18)),   // 卯：墨玉本色
+        (12, Color.FromRgb(0x1D, 0x1D, 0x22), Color.FromRgb(0x13, 0x13, 0x17)),  // 午：略暖
+        (18, Color.FromRgb(0x1E, 0x1B, 0x20), Color.FromRgb(0x14, 0x12, 0x16)),  // 酉：紫赭
+        (24, Color.FromRgb(0x16, 0x18, 0x1F), Color.FromRgb(0x0D, 0x0E, 0x13)),  // 回到子
     ];
 
     /// <summary>此刻漆面的受光色與本體色。</summary>

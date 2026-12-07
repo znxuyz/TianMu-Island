@@ -3,16 +3,19 @@
     <!--
       天幕島設計語言「玄漆描金」的唯一真實來源。
       規則：一個光源（只有頂緣描金）、一處重彩（朱砂最多一處）、三層為限、墨暈而現、器有其色。
+      質地：本體是深邃的墨玉（不用純黑）；邊緣一道極細的微光反射，像打磨過的工藝品；陰影只做空氣般的擴散。
       任何畫面都只能引用這裡的資源，不可自行寫死色碼。
     -->
 
     <!-- ═══ 五色 ═══ -->
-    <Color x:Key="XuanQiColor">#FF0E0C0A</Color>        <!-- 玄漆：本體 -->
-    <Color x:Key="XuanQiTopColor">#FF1C1915</Color>     <!-- 玄漆受光面 -->
-    <Color x:Key="XuanQiDeepColor">#FF0A0907</Color>    <!-- 玄漆背光面 -->
-    <Color x:Key="MiaoJinColor">#FFC8A869</Color>       <!-- 描金：主強調、專注、修為 -->
-    <Color x:Key="MiaoJinBrightColor">#FFE6CF98</Color> <!-- 描金高光：頂線 -->
-    <Color x:Key="YueBaiColor">#FFECE6D8</Color>        <!-- 月白：文字 -->
+    <Color x:Key="XuanQiColor">#FF111218</Color>        <!-- 玄漆（墨玉）：本體 -->
+    <Color x:Key="XuanQiTopColor">#FF1A1B22</Color>     <!-- 墨玉受光面 -->
+    <Color x:Key="XuanQiDeepColor">#FF0D0E12</Color>    <!-- 墨玉背光面 -->
+    <Color x:Key="MiaoJinColor">#FFCBAA67</Color>       <!-- 描金：主強調、專注、修為 -->
+    <Color x:Key="MiaoJinDarkColor">#FFB89753</Color>   <!-- 暗金：漸層起點 -->
+    <Color x:Key="MiaoJinBrightColor">#FFE6C687</Color> <!-- 亮金：頂線最亮處 -->
+    <Color x:Key="MiaoJinMistColor">#FFCDBB8F</Color>   <!-- 霧金：漸層收尾 -->
+    <Color x:Key="YueBaiColor">#FFECE9E3</Color>        <!-- 月白：主文字 -->
     <Color x:Key="TianQingColor">#FF8FB3AD</Color>      <!-- 天青：飲水、健康 -->
     <Color x:Key="ZhuShaColor">#FFB23A27</Color>        <!-- 朱砂：印章、緊急、渡劫 -->
 
@@ -22,13 +25,24 @@
     <SolidColorBrush x:Key="TianQingBrush" Color="{StaticResource TianQingColor}" />
     <SolidColorBrush x:Key="ZhuShaBrush" Color="{StaticResource ZhuShaColor}" />
 
-    <!-- 月白的透明層級：主文 / 次文 / 提示 / 分隔線 / 底軌 -->
-    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#9EECE6D8" />
-    <SolidColorBrush x:Key="TextTertiaryBrush" Color="#6BECE6D8" />
-    <SolidColorBrush x:Key="HairlineBrush" Color="#17ECE6D8" />
-    <SolidColorBrush x:Key="TrackBrush" Color="#24ECE6D8" />
-    <SolidColorBrush x:Key="HoverFillBrush" Color="#14ECE6D8" />
-    <SolidColorBrush x:Key="GoldFillBrush" Color="#1FC8A869" />
+    <!-- 文字與線的層級：主文（月白）/ 次文（墨灰）/ 提示 / 分隔線 / 底軌 -->
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF8A8B96" />
+    <SolidColorBrush x:Key="TextTertiaryBrush" Color="#FF5F606B" />
+    <SolidColorBrush x:Key="HairlineBrush" Color="#993A3B45" />
+    <SolidColorBrush x:Key="TrackBrush" Color="#FF2C2D36" />
+    <SolidColorBrush x:Key="HoverFillBrush" Color="#0FFFFFFF" />
+    <SolidColorBrush x:Key="GoldFillBrush" Color="#1CCBAA67" />
+
+    <!-- 微光內邊框：邊緣一道極淡的反光，像打磨過的器物 -->
+    <SolidColorBrush x:Key="RimLightBrush" Color="#14FFFFFF" />
+    <SolidColorBrush x:Key="RimLightSoftBrush" Color="#0CFFFFFF" />
+
+    <!-- 描金漸層：暗金 → 亮金 → 霧金（主要按鈕、開關） -->
+    <LinearGradientBrush x:Key="GoldGradientBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="{StaticResource MiaoJinDarkColor}" Offset="0" />
+        <GradientStop Color="{StaticResource MiaoJinBrightColor}" Offset="0.55" />
+        <GradientStop Color="{StaticResource MiaoJinMistColor}" Offset="1" />
+    </LinearGradientBrush>
 
     <!-- 漆面：由上而下的受光漸層 -->
     <LinearGradientBrush x:Key="LacquerBrush" StartPoint="0,0" EndPoint="0,1">
@@ -37,11 +51,13 @@
         <GradientStop Color="{StaticResource XuanQiDeepColor}" Offset="1" />
     </LinearGradientBrush>
 
-    <!-- 描金頂線：只在中段發亮，兩側淡出 -->
+    <!-- 描金頂線：暗金 → 亮金 → 霧金，兩端淡入淡出，只有一道 1px 的光 -->
     <LinearGradientBrush x:Key="TopHairlineBrush" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#00E6CF98" Offset="0.14" />
-        <GradientStop Color="#D9E6CF98" Offset="0.5" />
-        <GradientStop Color="#00E6CF98" Offset="0.86" />
+        <GradientStop Color="#00B89753" Offset="0.10" />
+        <GradientStop Color="#B3B89753" Offset="0.28" />
+        <GradientStop Color="#F2E6C687" Offset="0.5" />
+        <GradientStop Color="#A6CDBB8F" Offset="0.72" />
+        <GradientStop Color="#00CDBB8F" Offset="0.90" />
     </LinearGradientBrush>
 
     <!-- ═══ 字 ═══ -->
@@ -68,7 +84,8 @@
             <Setter.Value>
                 <ControlTemplate TargetType="CheckBox">
                     <Grid Width="44" Height="24" Background="Transparent">
-                        <Border x:Name="Track" CornerRadius="12" Background="{StaticResource TrackBrush}" />
+                        <Border x:Name="Track" CornerRadius="12" Background="{StaticResource TrackBrush}"
+                                BorderThickness="1" BorderBrush="{StaticResource RimLightSoftBrush}" />
                         <Border x:Name="FocusRing" CornerRadius="14" Margin="-3" BorderThickness="1.5"
                                 BorderBrush="{StaticResource MiaoJinBrush}" Opacity="0" />
                         <Ellipse x:Name="Thumb" Width="18" Height="18" HorizontalAlignment="Left" Margin="3,0,0,0"
@@ -80,7 +97,7 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="{StaticResource MiaoJinBrush}" />
+                            <Setter TargetName="Track" Property="Background" Value="{StaticResource GoldGradientBrush}" />
                             <Setter TargetName="Thumb" Property="Fill" Value="{StaticResource XuanQiBrush}" />
                             <Trigger.EnterActions>
                                 <BeginStoryboard>
@@ -116,7 +133,7 @@
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Foreground" Value="{StaticResource XuanQiBrush}" />
-        <Setter Property="Background" Value="{StaticResource MiaoJinBrush}" />
+        <Setter Property="Background" Value="{StaticResource GoldGradientBrush}" />
         <Setter Property="FontFamily" Value="{StaticResource SansFont}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="FontWeight" Value="SemiBold" />
@@ -160,8 +177,8 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bg" CornerRadius="17" Background="Transparent" BorderThickness="1"
-                            BorderBrush="{StaticResource TrackBrush}" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="Bg" CornerRadius="17" Background="#06FFFFFF" BorderThickness="1"
+                            BorderBrush="{StaticResource HairlineBrush}" Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -218,10 +235,10 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
-                    <Border Margin="10" CornerRadius="14" Background="{StaticResource LacquerBrush}" Padding="6"
-                            MinWidth="200">
+                    <Border Margin="14" CornerRadius="12" Background="{StaticResource LacquerBrush}" Padding="8"
+                            MinWidth="210" BorderThickness="1" BorderBrush="{StaticResource RimLightBrush}">
                         <Border.Effect>
-                            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.45" Color="#000000" />
+                            <DropShadowEffect BlurRadius="25" ShadowDepth="2" Direction="270" Opacity="0.18" Color="#000000" />
                         </Border.Effect>
                         <Grid>
                             <Rectangle Height="1" VerticalAlignment="Top" Margin="8,-6,8,0" Fill="{StaticResource TopHairlineBrush}" />

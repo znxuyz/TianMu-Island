@@ -26,7 +26,7 @@ internal sealed class SlidesWindow : EditorWindow
     private SlideItem? _selected;
     private readonly ListBox _thumbs = new()
     {
-        Width = 214, Background = new SolidColorBrush(Color.FromRgb(0x1C, 0x18, 0x14)), BorderThickness = new Thickness(0),
+        Width = 214, Background = new SolidColorBrush(Color.FromRgb(0x16, 0x17, 0x1D)), BorderThickness = new Thickness(0),
         Padding = new Thickness(6), HorizontalContentAlignment = HorizontalAlignment.Stretch,
     };
     private readonly Grid _stageRoot = new() { Background = Brushes.Transparent };
@@ -61,7 +61,7 @@ internal sealed class SlidesWindow : EditorWindow
             ("上移", () => MoveSlide(-1)), ("下移", () => MoveSlide(1)));
         body.Children.Add(_thumbs);
 
-        var stage = new Border { Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x25, 0x20)), ClipToBounds = true };
+        var stage = new Border { Background = new SolidColorBrush(Color.FromRgb(0x22, 0x23, 0x2B)), ClipToBounds = true };
         Grid.SetColumn(stage, 1);
         _viewbox.Child = _stageRoot;
         stage.Child = _viewbox;

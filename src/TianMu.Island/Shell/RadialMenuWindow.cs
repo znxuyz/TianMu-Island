@@ -210,7 +210,7 @@ internal sealed class RadialMenuWindow : Window
         hubText.Children.Add(_fileIcon);
         hubText.Children.Add(_hubTitle);
         hubText.Children.Add(_hubCaption);
-        var hubFill = new RadialGradientBrush(Color.FromRgb(0x2B, 0x21, 0x17), Color.FromRgb(0x0E, 0x0C, 0x0A)) { GradientOrigin = new Point(0.5, 0.4) };
+        var hubFill = new RadialGradientBrush(Color.FromRgb(0x26, 0x25, 0x2D), Color.FromRgb(0x0D, 0x0E, 0x12)) { GradientOrigin = new Point(0.5, 0.4) };
         _hubRing = new Ellipse { Margin = new Thickness(4), Stroke = new SolidColorBrush(Color.FromArgb(0x8C, Gold.R, Gold.G, Gold.B)), StrokeThickness = 1 };
         _hub = new Grid { Width = RadialGeometry.HubRadius * 2, Height = RadialGeometry.HubRadius * 2 };
         _hub.Children.Add(new Ellipse { Fill = hubFill });

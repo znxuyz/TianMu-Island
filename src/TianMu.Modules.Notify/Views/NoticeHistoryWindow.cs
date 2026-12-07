@@ -14,8 +14,8 @@ namespace TianMu.Modules.Notify.Views;
 /// </summary>
 internal sealed class NoticeHistoryWindow : Window
 {
-    private static readonly Brush Lacquer = Frozen(Color.FromRgb(0x14, 0x11, 0x0E));
-    private static readonly Brush Panel = Frozen(Color.FromRgb(0x1D, 0x18, 0x13));
+    private static readonly Brush Lacquer = Frozen(Color.FromRgb(0x11, 0x12, 0x18));
+    private static readonly Brush Panel = Frozen(Color.FromRgb(0x17, 0x18, 0x1F));
     private static readonly Brush Gold = Frozen(Color.FromRgb(0xC8, 0xA8, 0x69));
     private static readonly Brush Moon = Frozen(Color.FromRgb(0xEC, 0xE6, 0xD8));
     private static readonly Brush Dim = Frozen(Color.FromArgb(0x99, 0xEC, 0xE6, 0xD8));

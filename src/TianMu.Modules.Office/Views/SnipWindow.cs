@@ -40,7 +40,7 @@ internal sealed class SnipWindow : Window
 
         var canvas = new Grid();
         canvas.Children.Add(new Image { Source = shot, Stretch = Stretch.Fill });
-        _shade = new Path { Fill = new SolidColorBrush(Color.FromArgb(0x99, 0x0E, 0x0C, 0x0A)), IsHitTestVisible = false };
+        _shade = new Path { Fill = new SolidColorBrush(Color.FromArgb(0x99, 0x0D, 0x0E, 0x12)), IsHitTestVisible = false };
         canvas.Children.Add(_shade);
         var overlay = new Canvas { IsHitTestVisible = false };
         _frame = new Rectangle
@@ -60,7 +60,7 @@ internal sealed class SnipWindow : Window
             Margin = new Thickness(0, 56, 0, 0),
             Padding = new Thickness(18, 8, 18, 8),
             CornerRadius = new CornerRadius(16),
-            Background = new SolidColorBrush(Color.FromArgb(0xF0, 0x0E, 0x0C, 0x0A)),
+            Background = new SolidColorBrush(Color.FromArgb(0xF0, 0x0D, 0x0E, 0x12)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x80, Gold.R, Gold.G, Gold.B)),
             BorderThickness = new Thickness(1),
             IsHitTestVisible = false,

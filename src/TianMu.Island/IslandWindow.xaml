@@ -28,9 +28,10 @@
             <Path x:Name="GooNeck" Fill="{StaticResource LacquerBrush}" IsHitTestVisible="False" />
             <Border x:Name="Satellite" Width="32" Height="32" CornerRadius="16" Visibility="Collapsed"
                     Background="{StaticResource LacquerBrush}" Cursor="Hand"
+                    BorderThickness="1" BorderBrush="{StaticResource RimLightBrush}"
                     MouseLeftButtonUp="Satellite_MouseLeftButtonUp" ToolTip="點一下切換到這個畫面">
                 <Border.Effect>
-                    <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Color="#000000" Opacity="0.35"
+                    <DropShadowEffect BlurRadius="25" ShadowDepth="2" Direction="270" Color="#000000" Opacity="0.18"
                                       RenderingBias="Performance" />
                 </Border.Effect>
                 <ContentControl x:Name="SatelliteHost" Focusable="False" IsTabStop="False"
@@ -59,8 +60,9 @@
 
 
             <Border.Effect>
-                <DropShadowEffect x:Name="CapsuleShadow" BlurRadius="28" ShadowDepth="6" Direction="270"
-                                  Color="#000000" Opacity="0.42" RenderingBias="Performance" />
+                <!-- 空氣般的擴散陰影：不留硬邊 -->
+                <DropShadowEffect x:Name="CapsuleShadow" BlurRadius="25" ShadowDepth="2" Direction="270"
+                                  Color="#000000" Opacity="0.18" RenderingBias="Performance" />
             </Border.Effect>
 
             <Border.ContextMenu>
@@ -79,7 +81,9 @@
               直接放在 Grid 裡的話曲面會被切掉、看起來變成直角。
             -->
             <Canvas IsHitTestVisible="False">
-                <Path x:Name="CapsuleShape" Fill="{StaticResource LacquerBrush}" IsHitTestVisible="False" />
+                <!-- 墨玉本體＋一道極細的微光邊（模擬打磨過的邊緣反光） -->
+                <Path x:Name="CapsuleShape" Fill="{StaticResource LacquerBrush}" IsHitTestVisible="False"
+                      Stroke="{StaticResource RimLightBrush}" StrokeThickness="1" StrokeLineJoin="Round" />
             </Canvas>
 
             <Grid x:Name="ContentRoot">
@@ -101,7 +105,7 @@
 
                 <!-- 拖放提示：把檔案拖到天幕上時出現 -->
                 <!-- 拖放提示：袋口張開，金色漩渦把檔案吸進去 -->
-                <Border x:Name="DropHint" Visibility="Collapsed" Panel.ZIndex="18" Background="#F20E0C0A"
+                <Border x:Name="DropHint" Visibility="Collapsed" Panel.ZIndex="18" Background="#F20D0E12"
                         IsHitTestVisible="False">
                     <StackPanel x:Name="DropHintContent" Orientation="Horizontal"
                                 HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -131,7 +135,7 @@
                             </Path>
                             <Ellipse Width="7" Height="7" Fill="#FFF4EEE2">
                                 <Ellipse.Effect>
-                                    <DropShadowEffect BlurRadius="12" ShadowDepth="0" Color="#E6CF98" Opacity="1" />
+                                    <DropShadowEffect BlurRadius="12" ShadowDepth="0" Color="#E6C687" Opacity="1" />
                                 </Ellipse.Effect>
                             </Ellipse>
                         </Grid>
@@ -289,9 +293,9 @@
 
         <!-- 渡劫金線：沿膠囊邊緣走一圈 -->
         <Rectangle x:Name="EdgeRun" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,10,0,0"
-                   Stroke="#FFE6CF98" StrokeThickness="1.5" Visibility="Collapsed" IsHitTestVisible="False">
+                   Stroke="#FFE6C687" StrokeThickness="1.5" Visibility="Collapsed" IsHitTestVisible="False">
             <Rectangle.Effect>
-                <DropShadowEffect BlurRadius="10" ShadowDepth="0" Color="#E6CF98" Opacity="0.9" />
+                <DropShadowEffect BlurRadius="10" ShadowDepth="0" Color="#E6C687" Opacity="0.9" />
             </Rectangle.Effect>
         </Rectangle>
     </Grid>

@@ -55,7 +55,7 @@ internal sealed class WriterWindow : EditorWindow
         _page.Child = _rtb;
         _page.LayoutTransform = _zoom;
         ApplySetup(_setup);
-        var scroller = new ScrollViewer { Content = _page, Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x25, 0x20)),
+        var scroller = new ScrollViewer { Content = _page, Background = new SolidColorBrush(Color.FromRgb(0x22, 0x23, 0x2B)),
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         scroller.PreviewMouseWheel += (_, e) =>
         {

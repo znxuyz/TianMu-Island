@@ -8,9 +8,9 @@ namespace TianMu.Modules.Neishi.Views;
 internal static class Look
 {
     public static Brush B(string key, Color fallback) => Application.Current?.TryFindResource(key) as Brush ?? Frozen(fallback);
-    public static Brush Lacquer => B("XuanQiBrush", Color.FromRgb(0x14, 0x11, 0x0E));
-    public static Brush Panel => Frozen(Color.FromRgb(0x1D, 0x18, 0x13));
-    public static Brush Card => Frozen(Color.FromRgb(0x22, 0x1C, 0x16));
+    public static Brush Lacquer => B("XuanQiBrush", Color.FromRgb(0x11, 0x12, 0x18));
+    public static Brush Panel => Frozen(Color.FromRgb(0x17, 0x18, 0x1F));
+    public static Brush Card => Frozen(Color.FromRgb(0x1B, 0x1C, 0x24));
     public static Brush Gold => B("MiaoJinBrush", Color.FromRgb(0xC8, 0xA8, 0x69));
     public static Brush Moon => B("YueBaiBrush", Color.FromRgb(0xEC, 0xE6, 0xD8));
     public static Brush Secondary => Frozen(Color.FromArgb(0xB0, 0xEC, 0xE6, 0xD8));

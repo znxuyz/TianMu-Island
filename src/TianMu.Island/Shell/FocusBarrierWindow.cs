@@ -146,7 +146,7 @@ internal sealed class FocusBarrierWindow : Window
         {
             CornerRadius = new CornerRadius(18),
             Padding = new Thickness(28, 14, 28, 14),
-            Background = new SolidColorBrush(Color.FromArgb(0xF0, 0x0E, 0x0C, 0x0A)),
+            Background = new SolidColorBrush(Color.FromArgb(0xF0, 0x0D, 0x0E, 0x12)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x80, color.R, color.G, color.B)),
             BorderThickness = new Thickness(1),
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 30, ShadowDepth = 0, Color = color, Opacity = 0.6 },

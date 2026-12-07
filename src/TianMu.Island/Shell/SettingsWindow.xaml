@@ -38,11 +38,11 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
             <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="Margin" Value="0,4,0,0" />
-            <Setter Property="LineHeight" Value="18" />
+            <Setter Property="Margin" Value="0,5,0,0" />
+            <Setter Property="LineHeight" Value="19" />
         </Style>
         <Style x:Key="Row" TargetType="Border">
-            <Setter Property="Padding" Value="0,14" />
+            <Setter Property="Padding" Value="0,17" />
             <Setter Property="BorderThickness" Value="0,0,0,1" />
             <Setter Property="BorderBrush" Value="{StaticResource HairlineBrush}" />
         </Style>
@@ -88,7 +88,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TextBox">
-                        <Border x:Name="Box" CornerRadius="8" Background="{StaticResource HoverFillBrush}"
+                        <Border x:Name="Box" CornerRadius="10" Background="{StaticResource HoverFillBrush}"
                                 BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1">
                             <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
                                           VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden" />
@@ -109,16 +109,16 @@
         <Style x:Key="PageTitle" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="{StaticResource SerifFont}" />
             <Setter Property="FontWeight" Value="Bold" />
-            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontSize" Value="22" />
             <Setter Property="Foreground" Value="{StaticResource MiaoJinBrush}" />
-            <Setter Property="Margin" Value="0,16,0,4" />
+            <Setter Property="Margin" Value="0,18,0,6" />
         </Style>
         <Style x:Key="PageDescription" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="{StaticResource TextTertiaryBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
             <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="LineHeight" Value="18" />
-            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="LineHeight" Value="20" />
+            <Setter Property="Margin" Value="0,0,0,12" />
         </Style>
 
         <!-- 左側分類：選中時左緣一道描金、字變金 -->
@@ -198,8 +198,11 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <!-- 視窗四周一道極細的微光邊（不攔滑鼠） -->
+        <Border Grid.RowSpan="2" BorderThickness="1" BorderBrush="{StaticResource RimLightBrush}" IsHitTestVisible="False" Panel.ZIndex="1" />
+
         <!-- 頂緣描金線 -->
-        <Rectangle Height="1" VerticalAlignment="Top" Fill="{StaticResource TopHairlineBrush}" />
+        <Rectangle Height="1" VerticalAlignment="Top" Fill="{StaticResource TopHairlineBrush}" Panel.ZIndex="2" />
 
         <!-- ═══ 標頭（同時是視窗拖曳區） ═══ -->
         <Grid Margin="32,22,14,6">

@@ -10,9 +10,9 @@ internal static class Look
     public static Brush B(string key, Color fallback) =>
         Application.Current?.TryFindResource(key) as Brush ?? Frozen(fallback);
 
-    public static Brush Lacquer => B("XuanQiBrush", Color.FromRgb(0x14, 0x11, 0x0E));
-    public static Brush Panel => Frozen(Color.FromRgb(0x1D, 0x18, 0x13));
-    public static Brush Field => Frozen(Color.FromRgb(0x26, 0x20, 0x1A));
+    public static Brush Lacquer => B("XuanQiBrush", Color.FromRgb(0x11, 0x12, 0x18));
+    public static Brush Panel => Frozen(Color.FromRgb(0x17, 0x18, 0x1F));
+    public static Brush Field => Frozen(Color.FromRgb(0x1F, 0x20, 0x29));
     public static Brush Gold => B("MiaoJinBrush", Color.FromRgb(0xC8, 0xA8, 0x69));
     public static Brush Moon => B("YueBaiBrush", Color.FromRgb(0xEC, 0xE6, 0xD8));
     public static Brush Secondary => Frozen(Color.FromArgb(0xA8, 0xEC, 0xE6, 0xD8));
@@ -20,7 +20,7 @@ internal static class Look
     public static Brush Hairline => Frozen(Color.FromArgb(0x22, 0xEC, 0xE6, 0xD8));
     public static Brush Cinnabar => B("ZhuShaBrush", Color.FromRgb(0xC0, 0x41, 0x2F));
     public static Brush UserBubble => Frozen(Color.FromArgb(0x30, 0xC8, 0xA8, 0x69));
-    public static Brush CodeBg => Frozen(Color.FromRgb(0x0E, 0x0C, 0x0A));
+    public static Brush CodeBg => Frozen(Color.FromRgb(0x0D, 0x0E, 0x12));
 
     public static FontFamily Serif => Application.Current?.TryFindResource("SerifFont") as FontFamily ?? new FontFamily("serif");
     public static readonly FontFamily Sans = new("Microsoft JhengHei UI, Segoe UI");

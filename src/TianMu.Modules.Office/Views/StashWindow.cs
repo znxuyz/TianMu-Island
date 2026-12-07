@@ -20,8 +20,8 @@ namespace TianMu.Modules.Office.Views;
 /// </summary>
 internal sealed class StashWindow : Window
 {
-    private static readonly Brush Lacquer = Frozen(Color.FromRgb(0x14, 0x11, 0x0E));
-    private static readonly Brush Panel = Frozen(Color.FromRgb(0x1D, 0x18, 0x13));
+    private static readonly Brush Lacquer = Frozen(Color.FromRgb(0x11, 0x12, 0x18));
+    private static readonly Brush Panel = Frozen(Color.FromRgb(0x17, 0x18, 0x1F));
     private static readonly Brush Gold = Frozen(Color.FromRgb(0xC8, 0xA8, 0x69));
     private static readonly Brush Moon = Frozen(Color.FromRgb(0xEC, 0xE6, 0xD8));
     private static readonly Brush Dim = Frozen(Color.FromArgb(0x90, 0xEC, 0xE6, 0xD8));
@@ -135,7 +135,7 @@ internal sealed class StashWindow : Window
         }
         catch (Exception) { }
         var stack = new StackPanel();
-        stack.Children.Add(new Border { Background = Frozen(Color.FromRgb(0x0C, 0x0A, 0x08)), CornerRadius = new CornerRadius(4), Child = image });
+        stack.Children.Add(new Border { Background = Frozen(Color.FromRgb(0x0A, 0x0B, 0x0E)), CornerRadius = new CornerRadius(4), Child = image });
         stack.Children.Add(new TextBlock { Text = f.LastWriteTime.ToString("M/d HH:mm:ss"), Foreground = Dim, FontSize = 11.5, Margin = new Thickness(2, 5, 0, 0) });
         return new ListBoxItem { Content = stack, Tag = f.FullName, ToolTip = f.Name };
     }

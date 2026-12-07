@@ -19,7 +19,7 @@ public sealed class RadialPreview : FrameworkElement
     private static readonly Color Moon = Color.FromRgb(0xEC, 0xE6, 0xD8);
     private static readonly Brush Face = Frozen(new SolidColorBrush(Color.FromRgb(0x1D, 0x17, 0x12)));
     private static readonly Pen Edge = Frozen(new Pen(Frozen(new SolidColorBrush(Color.FromArgb(0x47, Gold.R, Gold.G, Gold.B))), 1));
-    private static readonly Brush HubFill = Frozen(new RadialGradientBrush(Color.FromRgb(0x2B, 0x21, 0x17), Color.FromRgb(0x0E, 0x0C, 0x0A)) { GradientOrigin = new Point(0.5, 0.4) });
+    private static readonly Brush HubFill = Frozen(new RadialGradientBrush(Color.FromRgb(0x26, 0x25, 0x2D), Color.FromRgb(0x0D, 0x0E, 0x12)) { GradientOrigin = new Point(0.5, 0.4) });
     private static readonly Pen HubRing = Frozen(new Pen(Frozen(new SolidColorBrush(Color.FromArgb(0x8C, Gold.R, Gold.G, Gold.B))), 1));
 
     private static readonly Brush Plate = Frozen(new RadialGradientBrush(Color.FromRgb(0xF1, 0xEB, 0xDD), Color.FromRgb(0xDD, 0xD3, 0xBE)) { GradientOrigin = new Point(0.5, 0.35) });

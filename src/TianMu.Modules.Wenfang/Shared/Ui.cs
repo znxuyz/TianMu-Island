@@ -27,7 +27,7 @@ internal static class Ui
     public static Brush Tertiary => Brush("TextTertiaryBrush", Color.FromArgb(0x6B, 0xEC, 0xE6, 0xD8));
     public static Brush Hairline => Brush("HairlineBrush", Color.FromArgb(0x17, 0xEC, 0xE6, 0xD8));
     public static Brush Hover => Brush("HoverFillBrush", Color.FromArgb(0x14, 0xEC, 0xE6, 0xD8));
-    public static Brush Lacquer => Brush("XuanQiBrush", Color.FromRgb(0x14, 0x11, 0x0E));
+    public static Brush Lacquer => Brush("XuanQiBrush", Color.FromRgb(0x11, 0x12, 0x18));
     public static Brush Cinnabar => Brush("ZhuShaBrush", Color.FromRgb(0xC0, 0x41, 0x2F));
 
     public static FontFamily Serif => Application.Current?.TryFindResource("SerifFont") as FontFamily ?? new FontFamily("serif");
