@@ -302,4 +302,49 @@ public class NeishiTests
         Assert.True(TianMu.Modules.Neishi.Probe.Collector.IsInsiderEnrolled(null, 1));
         Assert.False(TianMu.Modules.Neishi.Probe.Collector.IsInsiderEnrolled("", 0));
     }
+
+    private static string CperHex(ulong apic, uint cpu, uint bank)
+    {
+        var b = new byte[272 + 16 + 40];
+        "CPER"u8.CopyTo(b);
+        BitConverter.GetBytes((ushort)2).CopyTo(b, 10);
+        void Desc(int at, int off, int len, string guid)
+        {
+            BitConverter.GetBytes((uint)off).CopyTo(b, at);
+            BitConverter.GetBytes((uint)len).CopyTo(b, at + 4);
+            new Guid(guid).ToByteArray().CopyTo(b, at + 16);
+        }
+        Desc(128, 272, 16, "DC3EA0B0-A144-4797-B95B-53FA242B6E1D");
+        Desc(200, 288, 40, "8A1E1D01-42F9-4557-9C33-565E5CC3F7E8");
+        BitConverter.GetBytes(apic).CopyTo(b, 280);
+        BitConverter.GetBytes((uint)Cper.VendorAmd).CopyTo(b, 292);
+        BitConverter.GetBytes(cpu).CopyTo(b, 304);
+        BitConverter.GetBytes(bank).CopyTo(b, 324);
+        return Convert.ToHexString(b);
+    }
+
+    [Fact]
+    public void CperRecordGivesCoreAndBank()
+    {
+        var info = Cper.Parse(CperHex(6, 3, 0));
+        Assert.NotNull(info);
+        Assert.Equal(6, info!.ApicId);
+        Assert.Equal(3, info.CpuNumber);
+        Assert.Equal(0, info.Bank);
+        Assert.Equal(Cper.VendorAmd, info.Vendor);
+        Assert.Null(Cper.Parse("00FF"));
+        Assert.Null(Cper.Parse("not hex"));
+    }
+
+    [Fact]
+    public void WheaUsesRawRecordWhenFieldsLackCore()
+    {
+        var s = new Snapshot { TakenAt = Now, EventsRead = true, Cpu = "AMD Ryzen 7 9800X3D" };
+        for (int i = 0; i < 12; i++)
+            s.Events.Add(E(Now.AddMinutes(-i), "Microsoft-Windows-WHEA-Logger", 19, ("ErrorSource", "1"), ("MCABank", "0x0"), ("RawData", CperHex(10, 5, 0))));
+        var whea = Diagnosis.Analyze(s).First(f => f.Title.Contains("WHEA"));
+        Assert.Contains("APIC 10 ×12", whea.Detail);
+        Assert.Contains("Bank 0（核心的載入／儲存單元） ×12", whea.Detail);
+        Assert.Contains("集中在 APIC 10", whea.Detail);
+    }
 }

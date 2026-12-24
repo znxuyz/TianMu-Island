@@ -137,13 +137,18 @@ public static class Diagnosis
         // 處理器錯誤集中在哪個核心、哪個 MCA bank（某一核心特別多，常見於 Curve Optimizer 降壓太多或處理器本身瑕疵）
         var withCore = list.Select(WheaApic).Where(a => a.Length > 0).ToList();
         var cores = withCore.GroupBy(a => a).OrderByDescending(g => g.Count()).ToList();
+        bool amd = _cpuIsAmd || list.Any(e => e.RawCper()?.Vendor == Cper.VendorAmd);
         var banks = list.Select(WheaBank).Where(b => b.Length > 0).GroupBy(b => b).OrderByDescending(g => g.Count()).Take(3)
-            .Select(g => $"Bank {g.Key} ×{g.Count()}").ToList();
+            .Select(g => $"Bank {g.Key}{BankName(g.Key, amd)} ×{g.Count()}").ToList();
         if (cores.Count > 0) text += $"；核心：{string.Join("、", cores.Take(3).Select(g => $"APIC {g.Key} ×{g.Count()}"))}";
         if (banks.Count > 0) text += $"；MCA：{string.Join("、", banks)}";
         // 九成以上落在同一個核心：通常是那顆核心本身不穩（降壓太多或處理器瑕疵），不是記憶體或電源
         if (withCore.Count >= 10 && cores[0].Count() >= withCore.Count * 0.9)
             text += $"。幾乎全部集中在 APIC {cores[0].Key} 這一個核心：多半是這顆核心本身不穩，Curve Optimizer 有調就先還原，沒調過就是處理器瑕疵，建議送修";
+        // AMD 的 bank 0～6 都在核心內部：錯誤全落在這裡，就跟記憶體、顯示卡、SSD 無關
+        var bankNums = list.Select(WheaBank).Where(b => b.Length > 0).ToList();
+        if (amd && bankNums.Count >= 10 && bankNums.Count(b => int.TryParse(b, out int k) && k is >= 0 and <= 6) >= bankNums.Count * 0.9)
+            text += "。錯誤幾乎都發生在處理器核心內部，跟記憶體、顯示卡、硬碟無關";
         return text;
     }
 
@@ -151,18 +156,37 @@ public static class Diagnosis
     private static readonly System.Text.RegularExpressions.Regex BankText = new(@"Bank[^0-9\n]{0,16}?(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     /// <summary>WHEA 事件是哪個核心報的：欄位名稱隨 Windows 版本不同（ApicId、ProcessorAPICID⋯），找不到再看說明文字。</summary>
-    public static string WheaApic(SysEvent e) => Field(e, "apic", ApicText);
+    public static string WheaApic(SysEvent e) =>
+        Field(e, "apic") is { Length: > 0 } f ? f
+        : e.RawCper() is { } c && (c.ApicId?.ToString(CultureInfo.InvariantCulture) ?? (c.CpuNumber is { } n ? $"#{n}" : null)) is { } fromRaw ? fromRaw
+        : Text(e, ApicText);
 
-    /// <summary>WHEA 事件的 MCA bank（欄位或說明文字）。</summary>
-    public static string WheaBank(SysEvent e) => Field(e, "bank", BankText);
+    /// <summary>WHEA 事件的 MCA bank（欄位、原始紀錄或說明文字），統一成十進位。</summary>
+    public static string WheaBank(SysEvent e)
+    {
+        string v = Field(e, "bank") is { Length: > 0 } f ? f : e.RawCper()?.Bank?.ToString(CultureInfo.InvariantCulture) ?? Text(e, BankText);
+        return ParseNumber(v) is { } n ? n.ToString(CultureInfo.InvariantCulture) : v;
+    }
 
-    private static string Field(SysEvent e, string keyPart, System.Text.RegularExpressions.Regex fallback)
+    private static long? ParseNumber(string v) =>
+        v.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            ? long.TryParse(v.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var h) ? h : null
+            : long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var d) ? d : null;
+
+    private static string BankName(string bank, bool amd) =>
+        amd && int.TryParse(bank, out int n) && Cper.AmdBankName(n) is { Length: > 0 } name ? $"（{name}）" : "";
+
+    private static string Field(SysEvent e, string keyPart)
     {
         foreach (var (k, v) in e.Data)
             if (k.Contains(keyPart, StringComparison.OrdinalIgnoreCase) && v.Trim().Length > 0) return v.Trim();
-        var m = fallback.Match(e.Message);
-        return m.Success ? m.Groups[1].Value : "";
+        return "";
     }
+
+    private static string Text(SysEvent e, System.Text.RegularExpressions.Regex pattern) =>
+        pattern.Match(e.Message) is { Success: true } m ? m.Groups[1].Value : "";
+
+    private static Cper.Info? RawCper(this SysEvent e) => e.Get("RawData") is { Length: > 0 } raw ? Cper.Parse(raw) : null;
 
     /// <summary>好幾項建議一模一樣時，後面的改成「同上」，報告不用重複三次。</summary>
     public static List<Finding> CollapseRepeatedSteps(List<Finding> findings)
@@ -180,8 +204,12 @@ public static class Diagnosis
 
     // ═══════════════════════ 總判斷 ═══════════════════════
 
+    // 這次分析的電腦是不是 AMD 處理器（決定 MCA bank 怎麼解讀；只在 Analyze 執行期間有效）
+    [ThreadStatic] private static bool _cpuIsAmd;
+
     public static List<Finding> Analyze(Snapshot s)
     {
+        _cpuIsAmd = s.Cpu.Contains("AMD", StringComparison.OrdinalIgnoreCase);
         var findings = new List<Finding>();
         var since = s.TakenAt - Window;
         var events = s.Events.Where(e => e.Time >= since).ToList();
