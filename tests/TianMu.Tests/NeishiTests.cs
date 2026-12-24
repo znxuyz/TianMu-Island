@@ -347,4 +347,12 @@ public class NeishiTests
         Assert.Contains("Bank 0（核心的載入／儲存單元） ×12", whea.Detail);
         Assert.Contains("集中在 APIC 10", whea.Detail);
     }
+
+    [Fact]
+    public void DailyCountsShowQuietGap()
+    {
+        var t = new DateTime(2026, 11, 28, 10, 0, 0);
+        var text = Diagnosis.DailyCounts([t, t.AddHours(1), t.AddDays(1), t.AddDays(26)]);
+        Assert.Equal("11/28 2、11/29 1、（11/30～12/23 沒有錯誤）、12/24 1", text);
+    }
 }

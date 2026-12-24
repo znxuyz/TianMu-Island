@@ -188,6 +188,23 @@ public static class Diagnosis
 
     private static Cper.Info? RawCper(this SysEvent e) => e.Get("RawData") is { Length: > 0 } raw ? Cper.Parse(raw) : null;
 
+    /// <summary>
+    /// 每天各幾筆（只列有錯誤的日子，並標出中間完全沒有錯誤的空檔），
+    /// 用來看錯誤是一直都有，還是某天突然開始（例如更新 BIOS 後消失、某天又出現）。
+    /// </summary>
+    public static string DailyCounts(IEnumerable<DateTime> times)
+    {
+        var days = times.GroupBy(t => t.Date).OrderBy(g => g.Key).Select(g => (Day: g.Key, Count: g.Count())).ToList();
+        var parts = new List<string>();
+        for (int i = 0; i < days.Count; i++)
+        {
+            if (i > 0 && (days[i].Day - days[i - 1].Day).TotalDays >= 3)
+                parts.Add($"（{days[i - 1].Day.AddDays(1):M/d}～{days[i].Day.AddDays(-1):M/d} 沒有錯誤）");
+            parts.Add($"{days[i].Day:M/d} {days[i].Count}");
+        }
+        return string.Join("、", parts);
+    }
+
     /// <summary>好幾項建議一模一樣時，後面的改成「同上」，報告不用重複三次。</summary>
     public static List<Finding> CollapseRepeatedSteps(List<Finding> findings)
     {
@@ -309,7 +326,7 @@ public static class Diagnosis
         {
             bool fatal = whea.Any(e => e.Id is 1 or 18 or 20 or 46);   // 17、19、47 是已修正的錯誤
             f.Add(new Finding(fatal ? Severity.Critical : Severity.Warning, $"硬體錯誤紀錄（WHEA）{whea.Count} 筆",
-                $"時間：{Times(whea.Select(e => e.Time))}\n來源：{WheaSummary(whea)}",
+                $"時間：{Times(whea.Select(e => e.Time))}\n每天筆數：{DailyCounts(whea.Select(e => e.Time))}\n來源：{WheaSummary(whea)}",
                 "處理器、記憶體或 PCIe 裝置（顯示卡、SSD）回報了錯誤。偶爾一兩筆可修正的錯誤不一定有事，但經常出現代表硬體不穩。",
                 BugChecks.Advice(BugChecks.Kind.Hardware), "硬體"));
         }
