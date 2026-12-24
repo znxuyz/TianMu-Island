@@ -179,6 +179,15 @@ public partial class App : Application
             Settings.Update(s => s.StartWithWindows = registered);
     }
 
+    // Windows 關機／登出時為 true：要盡快結束，別讓 Windows 跳出「天幕島正在阻止關機」
+    private bool _sessionEnding;
+
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        _sessionEnding = true;
+        base.OnSessionEnding(e);
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         _showSettingsWait?.Unregister(null);
@@ -187,7 +196,8 @@ public partial class App : Application
         Updates?.Dispose();
 
         // 給法器一點時間收功；不阻塞太久
-        _modules?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2));
+        // 關機時只等一下下：這裡在畫面執行緒上等待，法器若要回到畫面執行緒收尾，等滿也不會完成，只會拖慢關機
+        _modules?.DisposeAsync().AsTask().Wait(TimeSpan.FromMilliseconds(_sessionEnding ? 300 : 2000));
         _singleInstance?.Dispose();
         base.OnExit(e);
     }
