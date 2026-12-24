@@ -39,7 +39,9 @@ internal static class Collector
         {
             using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
             s.BuildLab = key?.GetValue("BuildLabEx") as string ?? key?.GetValue("BuildLab") as string ?? "";
-            s.InsiderBuild = IsInsider(s.BuildLab);
+            // 新的測試版組建標籤不一定帶 prerelease，再看有沒有加入 Insider 計畫的設定
+            using var selfHost = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\WindowsSelfHost\Applicability");
+            s.InsiderBuild = IsInsider(s.BuildLab) || IsInsiderEnrolled(selfHost?.GetValue("BranchName") as string, selfHost?.GetValue("EnablePreviewBuilds"));
         }, quiet: true);
         Try(s, "處理器", () =>
         {
@@ -54,8 +56,8 @@ internal static class Collector
         });
         Try(s, "記憶體", () =>
         {
-            foreach (var o in Query("SELECT DeviceLocator, Capacity, ConfiguredClockSpeed, Speed, Manufacturer, PartNumber FROM Win32_PhysicalMemory"))
-                s.Memory.Add(new MemoryStick(Str(o, "DeviceLocator"), Num(o, "Capacity") / 1024 / 1024 / 1024,
+            foreach (var o in Query("SELECT BankLabel, DeviceLocator, Capacity, ConfiguredClockSpeed, Speed, Manufacturer, PartNumber FROM Win32_PhysicalMemory"))
+                s.Memory.Add(new MemoryStick(SlotName(Str(o, "BankLabel"), Str(o, "DeviceLocator")), Num(o, "Capacity") / 1024 / 1024 / 1024,
                     (int)(Num(o, "ConfiguredClockSpeed") is > 0 and var c ? c : Num(o, "Speed")), Str(o, "Manufacturer").Trim(), Str(o, "PartNumber").Trim()));
         });
         Try(s, "顯示卡", () =>
@@ -81,8 +83,9 @@ internal static class Collector
                 var c = counters.GetValueOrDefault(Str(o, "DeviceId"));
                 var a = admin?.Disks.FirstOrDefault(d => d.Name == name);
                 s.Disks.Add(new DiskHealth(name, MediaLabel((int)Num(o, "MediaType")), BusLabel((int)Num(o, "BusType")), Num(o, "Size") / 1e9,
+                    // USB 外接盒讀不到溫度時回報 0，當作沒有讀數
                     HealthName((int)Num(o, "HealthStatus")), OperationalLabel(o["OperationalStatus"]),
-                    NullInt(c, "Temperature") ?? a?.Temp, NullInt(c, "Wear") ?? a?.Wear, NullLong(c, "ReadErrorsUncorrected") ?? a?.ReadErr,
+                    (NullInt(c, "Temperature") ?? a?.Temp) is int temp and > 0 ? temp : (int?)null, NullInt(c, "Wear") ?? a?.Wear, NullLong(c, "ReadErrorsUncorrected") ?? a?.ReadErr,
                     NullLong(c, "WriteErrorsUncorrected") ?? a?.WriteErr, NullLong(c, "PowerOnHours") ?? a?.Hours));
             }
             if (counters.Count == 0 && admin is null) s.Gaps.Add("硬碟溫度與 SSD 壽命：需要系統管理員權限（按「完整檢測」）");
@@ -187,6 +190,19 @@ internal static class Collector
     /// <summary>測試版的組建標籤帶有 prerelease（例如「26300.1000.amd64fre.ge_prerelease.…」）。</summary>
     public static bool IsInsider(string buildLab) => buildLab.Contains("prerelease", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>有加入 Insider 計畫：登錄裡有測試通道名稱，或打開了預覽組建。</summary>
+    public static bool IsInsiderEnrolled(string? branchName, object? enablePreviewBuilds) =>
+        !string.IsNullOrWhiteSpace(branchName) || (enablePreviewBuilds is int v && v is 1 or 2);
+
+    /// <summary>記憶體插槽名稱：兩支都叫「DIMM 1」時（分在 A、B 通道），把通道也帶上才分得出來。</summary>
+    public static string SlotName(string bankLabel, string deviceLocator)
+    {
+        bankLabel = bankLabel.Trim(); deviceLocator = deviceLocator.Trim();
+        if (bankLabel.Length == 0 || deviceLocator.Contains(bankLabel, StringComparison.OrdinalIgnoreCase)) return deviceLocator;
+        if (deviceLocator.Length == 0 || bankLabel.Contains(deviceLocator, StringComparison.OrdinalIgnoreCase)) return bankLabel;
+        return $"{bankLabel} {deviceLocator}";
+    }
+
     /// <summary>把事件代碼分成一批批的查詢（每批最多 <paramref name="perQuery"/> 個，純邏輯，方便測試）。</summary>
     public static IEnumerable<string> Queries(IReadOnlyList<int> ids, long withinMs, int perQuery = 10)
     {
@@ -201,6 +217,7 @@ internal static class Collector
     {
         var q = new EventLogQuery(log, PathType.LogName, xpath);
         using var reader = new EventLogReader(q);
+        int wheaMessages = 0;   // 事件欄位裡沒有核心編號時，改從說明文字找（最多讀 300 筆，免得太慢）
         for (EventRecord? r = reader.ReadEvent(); r is not null; r = reader.ReadEvent())
         {
             using (r)
@@ -209,7 +226,9 @@ internal static class Collector
                 string provider = r.ProviderName ?? "";
                 var data = ParseData(r.ToXml());
                 string message = "";
-                if (provider.Contains("Resource-Exhaustion", StringComparison.OrdinalIgnoreCase) || provider.Contains("MemoryDiagnostics", StringComparison.OrdinalIgnoreCase))
+                bool wheaNoCore = provider.Contains("WHEA-Logger", StringComparison.OrdinalIgnoreCase)
+                                  && !data.Keys.Any(k => k.Contains("apic", StringComparison.OrdinalIgnoreCase)) && wheaMessages++ < 300;
+                if (wheaNoCore || provider.Contains("Resource-Exhaustion", StringComparison.OrdinalIgnoreCase) || provider.Contains("MemoryDiagnostics", StringComparison.OrdinalIgnoreCase))
                 {
                     try { message = r.FormatDescription() ?? ""; } catch (Exception) { }
                 }

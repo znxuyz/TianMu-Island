@@ -251,5 +251,55 @@ public class NeishiTests
         s.Events.Add(E(Now.AddDays(-1), "Microsoft-Windows-Kernel-Power", 41, ("BugcheckCode", "0")));
         Assert.Contains(Diagnosis.Analyze(s), x => x.Title.Contains("測試版") && x.Severity == Severity.Warning);
     }
-}
 
+    [Fact]
+    public void WheaCoreFoundUnderOtherFieldNamesOrInMessage()
+    {
+        var byField = E(Now, "Microsoft-Windows-WHEA-Logger", 19, ("ErrorSource", "1"), ("ProcessorAPICID", "6"));
+        var byText = new SysEvent(Now, "Microsoft-Windows-WHEA-Logger", 19, "System", new Dictionary<string, string> { ["ErrorSource"] = "1" },
+            "已發生已修正的硬體錯誤。\n元件: 處理器核心\n處理器 APIC 識別碼: 12\n");
+        Assert.Equal("6", Diagnosis.WheaApic(byField));
+        Assert.Equal("12", Diagnosis.WheaApic(byText));
+        Assert.Equal("", Diagnosis.WheaApic(E(Now, "Microsoft-Windows-WHEA-Logger", 19, ("ErrorSource", "1"))));
+    }
+
+    [Fact]
+    public void WheaConcentratedOnOneCoreIsCalledOut()
+    {
+        var s = new Snapshot { TakenAt = Now, EventsRead = true };
+        for (int i = 0; i < 20; i++)
+            s.Events.Add(E(Now.AddMinutes(-i), "Microsoft-Windows-WHEA-Logger", 19, ("ErrorSource", "1"), ("ApicId", "4"), ("MCABank", "1")));
+        var whea = Diagnosis.Analyze(s).First(f => f.Title.Contains("WHEA"));
+        Assert.Contains("APIC 4 ×20", whea.Detail);
+        Assert.Contains("集中在 APIC 4", whea.Detail);
+    }
+
+    [Fact]
+    public void RepeatedAdviceCollapsesToSeeAbove()
+    {
+        string[] steps = ["a", "b", "c"];
+        var list = Diagnosis.CollapseRepeatedSteps([
+            new Finding(Severity.Critical, "第一項", "", "", steps, "x"),
+            new Finding(Severity.Warning, "第二項", "", "", steps, "x"),
+            new Finding(Severity.Info, "第三項", "", "", ["d", "e"], "x"),
+        ]);
+        Assert.Equal(steps, list[0].Steps);
+        Assert.Equal(["處理方式同上方「第一項」"], list[1].Steps);
+        Assert.Equal(["d", "e"], list[2].Steps);
+    }
+
+    [Theory]
+    [InlineData("P0 CHANNEL A", "DIMM 1", "P0 CHANNEL A DIMM 1")]
+    [InlineData("BANK 0", "BANK 0", "BANK 0")]
+    [InlineData("", "DIMM_A2", "DIMM_A2")]
+    public void MemorySlotIncludesChannel(string bank, string locator, string expected) =>
+        Assert.Equal(expected, TianMu.Modules.Neishi.Probe.Collector.SlotName(bank, locator));
+
+    [Fact]
+    public void InsiderEnrollmentDetected()
+    {
+        Assert.True(TianMu.Modules.Neishi.Probe.Collector.IsInsiderEnrolled("CanaryChannel", null));
+        Assert.True(TianMu.Modules.Neishi.Probe.Collector.IsInsiderEnrolled(null, 1));
+        Assert.False(TianMu.Modules.Neishi.Probe.Collector.IsInsiderEnrolled("", 0));
+    }
+}

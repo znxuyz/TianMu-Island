@@ -135,13 +135,47 @@ public static class Diagnosis
         var parts = list.GroupBy(e => WheaSource(e.Get("ErrorSource"))).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} ×{g.Count()}");
         string text = string.Join("、", parts);
         // 處理器錯誤集中在哪個核心、哪個 MCA bank（某一核心特別多，常見於 Curve Optimizer 降壓太多或處理器本身瑕疵）
-        var cores = list.Where(e => e.Get("ApicId").Length > 0).GroupBy(e => e.Get("ApicId")).OrderByDescending(g => g.Count()).Take(3)
-            .Select(g => $"APIC {g.Key} ×{g.Count()}").ToList();
-        var banks = list.Where(e => e.Get("MCABank").Length > 0).GroupBy(e => e.Get("MCABank")).OrderByDescending(g => g.Count()).Take(3)
+        var withCore = list.Select(WheaApic).Where(a => a.Length > 0).ToList();
+        var cores = withCore.GroupBy(a => a).OrderByDescending(g => g.Count()).ToList();
+        var banks = list.Select(WheaBank).Where(b => b.Length > 0).GroupBy(b => b).OrderByDescending(g => g.Count()).Take(3)
             .Select(g => $"Bank {g.Key} ×{g.Count()}").ToList();
-        if (cores.Count > 0) text += $"；核心：{string.Join("、", cores)}";
+        if (cores.Count > 0) text += $"；核心：{string.Join("、", cores.Take(3).Select(g => $"APIC {g.Key} ×{g.Count()}"))}";
         if (banks.Count > 0) text += $"；MCA：{string.Join("、", banks)}";
+        // 九成以上落在同一個核心：通常是那顆核心本身不穩（降壓太多或處理器瑕疵），不是記憶體或電源
+        if (withCore.Count >= 10 && cores[0].Count() >= withCore.Count * 0.9)
+            text += $"。幾乎全部集中在 APIC {cores[0].Key} 這一個核心：多半是這顆核心本身不穩，Curve Optimizer 有調就先還原，沒調過就是處理器瑕疵，建議送修";
         return text;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ApicText = new(@"APIC[^0-9\n]{0,16}?(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    private static readonly System.Text.RegularExpressions.Regex BankText = new(@"Bank[^0-9\n]{0,16}?(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>WHEA 事件是哪個核心報的：欄位名稱隨 Windows 版本不同（ApicId、ProcessorAPICID⋯），找不到再看說明文字。</summary>
+    public static string WheaApic(SysEvent e) => Field(e, "apic", ApicText);
+
+    /// <summary>WHEA 事件的 MCA bank（欄位或說明文字）。</summary>
+    public static string WheaBank(SysEvent e) => Field(e, "bank", BankText);
+
+    private static string Field(SysEvent e, string keyPart, System.Text.RegularExpressions.Regex fallback)
+    {
+        foreach (var (k, v) in e.Data)
+            if (k.Contains(keyPart, StringComparison.OrdinalIgnoreCase) && v.Trim().Length > 0) return v.Trim();
+        var m = fallback.Match(e.Message);
+        return m.Success ? m.Groups[1].Value : "";
+    }
+
+    /// <summary>好幾項建議一模一樣時，後面的改成「同上」，報告不用重複三次。</summary>
+    public static List<Finding> CollapseRepeatedSteps(List<Finding> findings)
+    {
+        var seen = new List<Finding>();
+        var result = new List<Finding>();
+        foreach (var f in findings)
+        {
+            var first = f.Steps.Count > 1 ? seen.FirstOrDefault(p => p.Steps.SequenceEqual(f.Steps)) : null;
+            if (first is null) { seen.Add(f); result.Add(f); }
+            else result.Add(f with { Steps = [$"處理方式同上方「{first.Title}」"] });
+        }
+        return result;
     }
 
     // ═══════════════════════ 總判斷 ═══════════════════════
@@ -171,7 +205,7 @@ public static class Diagnosis
         else if (!findings.Any(f => f.Severity is Severity.Critical or Severity.Warning))
             findings.Add(new Finding(Severity.Good, "最近 30 天沒有發現明顯問題",
                 "事件紀錄裡沒有不正常關機、藍屏或硬體錯誤，硬碟與裝置狀態也正常。", "", [], "總結"));
-        return findings.OrderBy(f => f.Severity).ToList();
+        return CollapseRepeatedSteps(findings.OrderBy(f => f.Severity).ToList());
     }
 
     private static string Times(IEnumerable<DateTime> times) =>
