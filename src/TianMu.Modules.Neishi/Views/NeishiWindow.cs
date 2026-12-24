@@ -27,8 +27,18 @@ internal sealed class NeishiWindow : Window
     private string _page = "總結";
     private bool _busy;
 
-    public NeishiWindow(string? focus = null)
+    // 處理器逐核測試
+    private readonly CoreTest _coreTest;
+    private CoreTest.CoreTestLog? _coreLog;
+    private CancellationTokenSource? _coreCts;
+    private CoreTestProgress? _coreProgress;
+    private TextBlock? _coreLine;
+
+    public NeishiWindow(string? focus, string dataDirectory)
     {
+        _coreTest = new CoreTest(dataDirectory);
+        _coreLog = _coreTest.Load();
+        Closed += (_, _) => _coreCts?.Cancel();
         Title = "內視 — 電腦健康檢查";
         Width = 1040;
         Height = 760;
@@ -101,6 +111,7 @@ internal sealed class NeishiWindow : Window
             var snapshot = await Task.Run(() => Collector.Collect(progress, admin2));
             _snapshot = snapshot;
             _findings = Diagnosis.Analyze(snapshot);
+            if (_coreLog is { } coreLog && _coreCts is null && CoreTest.AsFinding(coreLog) is { } coreFinding) _findings.Insert(0, coreFinding);
             _episodes = Diagnosis.Episodes(snapshot.Events.Where(e => e.Time >= snapshot.TakenAt - Diagnosis.Window).ToList(), snapshot.Dumps);
             int bad = _findings.Count(f => f.Severity is Severity.Critical or Severity.Warning);
             _status.Text = $"{snapshot.TakenAt:HH:mm} 檢測完成：{(bad == 0 ? "沒有發現明顯問題" : $"{bad} 個需要注意的地方")}" +
@@ -308,6 +319,7 @@ internal sealed class NeishiWindow : Window
         body.Children.Add(Look.Heading("工具"));
         body.Children.Add(Look.Text("這些是 Windows 內建的檢查工具；需要系統管理員權限的會跳出詢問。檢查完回來按「重新檢測」，結果會出現在總結裡。", 13, Look.Secondary));
         body.Children.Add(new Border { Height = 12 });
+        CoreTestCard(body);
         Tool(body, "系統檔檢查（SFC + DISM）", "掃描並修復損壞的 Windows 系統檔。約 10–30 分鐘，期間可以繼續用電腦。",
             () => Elevated("cmd.exe", "/k echo 正在檢查系統檔，請稍候⋯ & sfc /scannow & echo. & echo 正在修復系統映像⋯ & DISM /Online /Cleanup-Image /RestoreHealth & echo. & echo 完成，可以關閉這個視窗。"));
         Tool(body, "記憶體檢測", "Windows 記憶體診斷：會重新開機，開機時檢測約 10–20 分鐘，結果會寫進事件紀錄（下次檢測會看到）。請先存好檔案。",
@@ -323,6 +335,94 @@ internal sealed class NeishiWindow : Window
         Tool(body, "請問道解讀", "把報告複製起來，打開天幕島的「問道」貼上，請 AI 依你的狀況解說。",
             () => { CopyReport(); _status.Text = "報告已複製，打開問道貼上（Ctrl+V）即可。"; });
     }
+
+    // ═══════════════════════ 處理器逐核測試 ═══════════════════════
+
+    private static readonly (string Label, int Minutes)[] CoreDurations = [("每顆 1 分鐘（快速）", 1), ("每顆 3 分鐘（建議）", 3), ("每顆 6 分鐘（仔細）", 6)];
+    private int _coreMinutes = 3;
+
+    private void CoreTestCard(StackPanel body)
+    {
+        var p = new StackPanel();
+        var head = new DockPanel();
+        bool running = _coreCts is not null;
+        var go = Look.Button(running ? "停止" : "開始測試", running ? StopCoreTest : StartCoreTest, primary: !running);
+        go.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(go, Dock.Right);
+        head.Children.Add(go);
+        var pick = new ComboBox { Width = 170, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, IsEnabled = !running };
+        foreach (var (label, min) in CoreDurations) pick.Items.Add(new ComboBoxItem { Content = label, Tag = min, IsSelected = min == _coreMinutes });
+        pick.SelectionChanged += (_, _) => { if (pick.SelectedItem is ComboBoxItem { Tag: int m }) _coreMinutes = m; };
+        DockPanel.SetDock(pick, Dock.Right);
+        head.Children.Add(pick);
+        head.Children.Add(Look.Text("處理器逐核測試", 14.5, Look.Moon, bold: true));
+        p.Children.Add(head);
+        p.Children.Add(Look.Text("一次只讓一顆核心跑，負載在「衝到最高時脈」與「降下來」之間反覆切換，同時核對計算結果並盯著 Windows 的硬體錯誤（WHEA），" +
+                                 "找出是哪一顆核心不穩。測試期間電腦可能當機或重開：請先存好檔案；就算當機，下次打開內視也會知道是測到哪一顆。", 12.5, Look.Secondary));
+
+        _coreLine = null;
+        if (running)
+        {
+            _coreLine = Look.Text(_coreProgress is { } pr ? ProgressLine(pr) : "準備中⋯", 13, Look.Gold).With(t => t.Margin = new Thickness(0, 8, 0, 0));
+            p.Children.Add(_coreLine);
+        }
+        if (_coreLog is { } log && (log.Results.Count > 0 || log.Running is not null))
+        {
+            bool crashed = log.Running is not null && log.Finished is null && !running;
+            var result = Look.Text((crashed ? "上次測試沒有做完：\n" : running ? "" : "上次結果：\n") + CoreTest.Summarize(log, running), 12.5, crashed ? Look.Cinnabar : Look.Moon);
+            result.Margin = new Thickness(0, 8, 0, 0);
+            p.Children.Add(result);
+        }
+        body.Children.Add(Look.CardOf(p, Look.Gold));
+    }
+
+    private async void StartCoreTest()
+    {
+        int cores = _snapshot is { Cores: > 0 } s ? s.Cores : Environment.ProcessorCount;
+        int tpc = _snapshot is { Cores: > 0, Threads: > 0 } s2 ? Math.Max(1, s2.Threads / s2.Cores) : 1;
+        var answer = MessageBox.Show(this,
+            $"會逐一測試 {cores} 顆核心，每顆 {_coreMinutes} 分鐘，共約 {cores * _coreMinutes} 分鐘。\n\n" +
+            "測試期間電腦可能當機或自己重開（處理器不穩時正是這樣找出來的），請先存好檔案、關掉正在用的程式。\n\n要開始嗎？",
+            "處理器逐核測試", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.OK) return;
+
+        _coreCts = new CancellationTokenSource();
+        _coreLog = new CoreTest.CoreTestLog { Started = DateTime.Now, PerCoreSeconds = _coreMinutes * 60, Cores = cores };
+        SetThreadExecutionState(EsContinuous | EsSystemRequired);   // 測試期間不要睡眠
+        var progress = new Progress<CoreTestProgress>(pr =>
+        {
+            bool nextCore = _coreProgress is null || _coreProgress.Core != pr.Core;
+            _coreProgress = pr;
+            _status.Text = $"逐核測試：核心 {Math.Min(pr.Core + 1, pr.Cores)}／{pr.Cores}　·　硬體錯誤 {pr.WheaTotal} 筆";
+            if (nextCore)
+            {
+                // 換下一顆核心：重讀紀錄、重畫結果；其他時候只更新進度那一行，不打斷捲動
+                _coreLog = _coreTest.Load() ?? _coreLog;
+                if (_page == "工具") ShowPage("工具");
+            }
+            else if (_coreLine is not null) _coreLine.Text = ProgressLine(pr);
+        });
+        ShowPage("工具");
+        try { await _coreTest.RunAsync(cores, tpc, TimeSpan.FromMinutes(_coreMinutes), progress, _coreCts.Token); }
+        catch (Exception e) { _status.Text = "逐核測試出錯：" + e.Message; }
+        finally
+        {
+            SetThreadExecutionState(EsContinuous);
+            _coreCts = null;
+            _coreProgress = null;
+            _coreLog = _coreTest.Load() ?? _coreLog;
+            if (IsLoaded) ShowPage(_page);
+        }
+        if (_coreLog is not null) _status.Text = "逐核測試完成，結果在「工具」頁，也會附在報告裡。";
+    }
+
+    private void StopCoreTest() => _coreCts?.Cancel();
+
+    private static string ProgressLine(CoreTestProgress pr) =>
+        $"測試中：核心 {Math.Min(pr.Core + 1, pr.Cores)}／{pr.Cores}，{pr.CoreSeconds:0}／{pr.PerCoreSeconds:0} 秒　·　測試開始以來硬體錯誤 {pr.WheaTotal} 筆";
+
+    private const uint EsContinuous = 0x80000000, EsSystemRequired = 0x00000001;
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern uint SetThreadExecutionState(uint flags);
 
     private void Tool(StackPanel body, string title, string desc, Action run)
     {
@@ -352,7 +452,8 @@ internal sealed class NeishiWindow : Window
 
     // ═══════════════════════ 報告 ═══════════════════════
 
-    private string ReportText() => _snapshot is null ? "" : Report.ToMarkdown(_snapshot, _findings, _episodes);
+    private string ReportText() => _snapshot is null ? "" : Report.ToMarkdown(_snapshot, _findings, _episodes) +
+        (_coreLog is { } log && (log.Results.Count > 0 || log.Running is not null) ? "\n## 處理器逐核測試\n\n" + CoreTest.Summarize(log, _coreCts is not null) + "\n" : "");
 
     private void CopyReport()
     {

@@ -34,7 +34,7 @@ public sealed class NeishiModule : IIslandModule, IDescribedModule
     {
         if (_window is null)
         {
-            _window = new NeishiWindow(page);
+            _window = new NeishiWindow(page, _host?.GetDataDirectory(Id) ?? Path.Combine(Path.GetTempPath(), "TianMu-Neishi"));
             _window.Closed += (_, _) => _window = null;
         }
         _window.BringToFront();
