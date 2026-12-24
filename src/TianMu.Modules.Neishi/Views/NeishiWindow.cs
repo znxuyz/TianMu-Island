@@ -393,7 +393,7 @@ internal sealed class NeishiWindow : Window
         {
             bool nextCore = _coreProgress is null || _coreProgress.Core != pr.Core;
             _coreProgress = pr;
-            _status.Text = $"逐核測試：核心 {Math.Min(pr.Core + 1, pr.Cores)}／{pr.Cores}　·　硬體錯誤 {pr.WheaTotal} 筆";
+            _status.Text = $"逐核測試：核心 {Math.Min(pr.Core, pr.Cores - 1)}（第 {Math.Min(pr.Core + 1, pr.Cores)}／{pr.Cores} 顆）　·　硬體錯誤 {pr.WheaTotal} 筆";
             if (nextCore)
             {
                 // 換下一顆核心：重讀紀錄、重畫結果；其他時候只更新進度那一行，不打斷捲動
@@ -419,7 +419,7 @@ internal sealed class NeishiWindow : Window
     private void StopCoreTest() => _coreCts?.Cancel();
 
     private static string ProgressLine(CoreTestProgress pr) =>
-        $"測試中：核心 {Math.Min(pr.Core + 1, pr.Cores)}／{pr.Cores}，{pr.CoreSeconds:0}／{pr.PerCoreSeconds:0} 秒　·　測試開始以來硬體錯誤 {pr.WheaTotal} 筆";
+        $"測試中：核心 {Math.Min(pr.Core, pr.Cores - 1)}（第 {Math.Min(pr.Core + 1, pr.Cores)}／{pr.Cores} 顆），{pr.CoreSeconds:0}／{pr.PerCoreSeconds:0} 秒　·　測試開始以來硬體錯誤 {pr.WheaTotal} 筆";
 
     private const uint EsContinuous = 0x80000000, EsSystemRequired = 0x00000001;
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern uint SetThreadExecutionState(uint flags);

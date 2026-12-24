@@ -217,7 +217,7 @@ internal sealed class CoreTest
     {
         var sb = new StringBuilder();
         var c = CultureInfo.InvariantCulture;
-        sb.Append($"測試時間：{log.Started.ToString("M/d HH:mm", c)}，每顆核心 {log.PerCoreSeconds / 60:0.#} 分鐘\n");
+        sb.Append($"測試時間：{log.Started.ToString("M/d HH:mm", c)}，每顆核心 {log.PerCoreSeconds / 60:0.#} 分鐘（核心從 0 開始編號，和 HWiNFO 的 Core 0、Core 1⋯ 相同）\n");
         foreach (var r in log.Results)
             sb.Append($"- 核心 {r.Core}（邏輯處理器 {r.LogicalCpu}）：" + Verdict(r) + "\n");
         if (running && log.Running is { } now)
