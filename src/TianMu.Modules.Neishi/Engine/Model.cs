@@ -34,7 +34,7 @@ public sealed record DiskHealth(string Name, string Media, string Bus, double Si
     int? TemperatureC = null, int? WearPercent = null, long? ReadErrors = null, long? WriteErrors = null, long? PowerOnHours = null);
 
 /// <summary>最近的變更：新裝的程式、Windows 更新、新的服務或驅動。</summary>
-public sealed record Change(DateTime Time, string Kind, string Name, string Detail);
+public sealed record Change(DateTime Time, string Kind, string Name, string Detail, int Count = 1);
 
 /// <summary>開機會自動執行的程式。</summary>
 public sealed record StartupItem(string Name, string Command, string Where);

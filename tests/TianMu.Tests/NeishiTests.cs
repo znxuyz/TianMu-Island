@@ -374,7 +374,7 @@ public class NeishiTests
         Assert.Contains("Windows 更新：2026-12 累積更新", near.Detail);
         Assert.Contains("新的驅動程式：NewDrv", near.Detail);
         Assert.DoesNotContain("Old App", near.Detail);
-        Assert.Contains(findings, f => f.Title == "有會調整處理器設定的軟體");
+        Assert.Contains(findings, f => f.Title == "有會調整處理器設定或直接存取硬體的軟體");
         Assert.Contains("## 最近 30 天的變更", Report.ToMarkdown(s, findings, Diagnosis.Episodes(s.Events, s.Dumps)));
     }
 
@@ -384,5 +384,23 @@ public class NeishiTests
         Assert.Equal(new DateTime(2026, 12, 22), Collector.ParseInstallDate("20261222"));
         Assert.Null(Collector.ParseInstallDate("2026/12/22"));
         Assert.Null(Collector.ParseInstallDate(null));
+    }
+
+    [Fact]
+    public void RepeatedDriverInstallsAreGroupedAndFlagged()
+    {
+        var s = new Snapshot { TakenAt = Now, EventsRead = true };
+        for (int i = 0; i < 5; i++)
+            s.Events.Add(E(Now.AddHours(-3).AddMinutes(i), "Service Control Manager", 7045, ("ServiceName", "IOMap"), ("ImagePath", @"C:\WINDOWS\system32\drivers\IOMap64.sys")));
+        s.Events.Add(E(Now.AddHours(-4), "Microsoft-Windows-WindowsUpdateClient", 19, ("updateTitle", "安全情報更新 Microsoft Defender Antivirus - KB2267602 (版本 1.467.151.0)")));
+        s.Events.Add(E(Now.AddHours(-5), "Microsoft-Windows-WindowsUpdateClient", 19, ("updateTitle", "安全情報更新 Microsoft Defender Antivirus - KB2267602 (版本 1.467.147.0)")));
+
+        var changes = Diagnosis.RecentChanges(s);
+        Assert.Equal(2, changes.Count);
+        var iomap = changes.Single(c => c.Name == "IOMap");
+        Assert.Equal(5, iomap.Count);
+        Assert.Contains("×5", Diagnosis.ChangeLine(iomap));
+        Assert.Contains("直接存取硬體", Diagnosis.ChangeLine(iomap));
+        Assert.Equal(2, changes.Single(c => c.Name == "Microsoft Defender 病毒碼更新").Count);
     }
 }

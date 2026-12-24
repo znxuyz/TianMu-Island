@@ -207,14 +207,17 @@ public static class Diagnosis
 
     // ═══════════════════════ 最近的變更 ═══════════════════════
 
-    /// <summary>最近 30 天的變更：新裝的程式、Windows 更新、新的服務或驅動，新的在前。</summary>
+    /// <summary>
+    /// 最近 30 天的變更：新裝的程式、Windows 更新、新的服務或驅動，新的在前。
+    /// 同一天重複出現的同一項合併成一筆並記下次數（反覆安裝的驅動本身就是線索）。
+    /// </summary>
     public static List<Change> RecentChanges(Snapshot s)
     {
         var list = new List<Change>(s.Installs);
         foreach (var e in s.Events)
         {
             if (e.Id == 19 && e.Provider.Contains("WindowsUpdateClient", StringComparison.OrdinalIgnoreCase) && e.Get("updateTitle") is { Length: > 0 } title)
-                list.Add(new Change(e.Time, "Windows 更新", title, ""));
+                list.Add(new Change(e.Time, "Windows 更新", UpdateName(title), ""));
             else if (e.Id == 7045 && e.Provider.Contains("Service Control Manager", StringComparison.OrdinalIgnoreCase) && e.Get("ServiceName") is { Length: > 0 } svc)
             {
                 string image = e.Get("ImagePath");
@@ -222,8 +225,14 @@ public static class Diagnosis
                 list.Add(new Change(e.Time, driver ? "新的驅動程式" : "新的服務", svc, image));
             }
         }
-        return list.OrderByDescending(c => c.Time).ToList();
+        return list.GroupBy(c => (c.Time.Date, c.Kind, c.Name, c.Detail))
+            .Select(g => g.OrderByDescending(c => c.Time).First() with { Count = g.Sum(c => c.Count) })
+            .OrderByDescending(c => c.Time).ToList();
     }
+
+    /// <summary>Defender 病毒碼一天更新好幾次，版本號不同但都是同一件事，合成一種名稱。</summary>
+    private static string UpdateName(string title) =>
+        title.Contains("KB2267602", StringComparison.OrdinalIgnoreCase) ? "Microsoft Defender 病毒碼更新" : title;
 
     private static readonly string[] CpuTuners =
         ["Ryzen Master", "Armoury Crate", "ArmouryCrate", "AI Suite", "AISuite", "ThrottleStop", "Process Lasso", "ClockTuner", "PBO2 Tuner",
@@ -232,27 +241,50 @@ public static class Diagnosis
     /// <summary>會調整處理器電壓、時脈或核心排程的軟體（裝了不一定有事，但會讓「預設設定」不再是預設）。</summary>
     public static bool TunesCpu(string name) => CpuTuners.Any(k => name.Contains(k, StringComparison.OrdinalIgnoreCase));
 
+    // 能直接讀寫硬體（處理器暫存器、I/O 埠、實體記憶體）的驅動：主機板工具、超頻、燈效、硬體監控軟體常帶這類驅動
+    private static readonly string[] LowLevelDrivers =
+        ["IOMap", "AsIO", "AsUpIO", "GLCKIO", "WinRing0", "RTCore", "inpoutx", "NTIOLib", "EneIo", "EneTechIo", "AsrDrv", "PhyMem",
+         "gdrv", "cpuz", "HwRwDrv", "MsIo", "AMDRyzenMasterDriver", "LHMDriver", "OpenLibSys"];
+
+    /// <summary>名稱或路徑是不是能直接存取硬體的驅動。</summary>
+    public static bool LowLevelDriver(string nameOrPath) => LowLevelDrivers.Any(k => nameOrPath.Contains(k, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>變更後面的提醒字樣。</summary>
+    public static string ChangeMark(Change c) =>
+        TunesCpu(c.Name) ? "　← 會調整處理器設定"
+        : c.Kind == "新的驅動程式" && LowLevelDriver(c.Name + " " + c.Detail) ? "　← 能直接存取硬體的驅動（主機板、超頻、燈效、監控軟體常帶）"
+        : "";
+
+    /// <summary>一行變更：日期、種類、名稱、路徑、次數、提醒。</summary>
+    public static string ChangeLine(Change c) =>
+        $"{c.Time:M/d} {c.Kind}：{c.Name}" + (c.Detail.Length > 0 ? $"（{c.Detail}）" : "") + (c.Count > 1 ? $" ×{c.Count}" : "") + ChangeMark(c);
+
     private static void AddChangeFindings(List<Finding> f, Snapshot s, List<Episode> episodes)
     {
         var changes = RecentChanges(s);
 
         var tuners = s.Installs.Where(c => TunesCpu(c.Name)).Select(c => c.Name)
             .Concat(s.Startup.Where(x => TunesCpu(x.Name + " " + x.Command)).Select(x => $"{x.Name}（開機自動啟動）"))
+            .Concat(changes.Where(c => c.Kind == "新的驅動程式" && LowLevelDriver(c.Name + " " + c.Detail)).Select(c => $"{c.Name} 驅動（{c.Detail}）"))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (tuners.Count > 0)
-            f.Add(new Finding(Severity.Info, "有會調整處理器設定的軟體",
+            f.Add(new Finding(Severity.Info, "有會調整處理器設定或直接存取硬體的軟體",
                 string.Join("\n", tuners.Select(t => "· " + t)),
-                "這類軟體可以改處理器的電壓、時脈或超頻設定，開機自動執行時會蓋過 BIOS 的預設值；處理器不穩時要先排除。",
+                "這類軟體或驅動可以改處理器的電壓、時脈，或直接讀寫硬體暫存器；開機自動執行時可能蓋過 BIOS 的預設值，也可能和「記憶體完整性」等虛擬化安全功能衝突。處理器不穩時要先排除。",
                 [
-                    "打開它確認沒有套用超頻、降壓、「AI 超頻」或效能模式的設定檔",
-                    "測試期間先從工作管理員的「啟動應用程式」停用它，或暫時解除安裝",
+                    "找出是哪個程式帶來的（多半是華碩 DriverHub／Armoury Crate／AI Suite、GPU Tweak、燈效或硬體監控軟體），測試期間先解除安裝",
+                    "解除安裝後驅動還在：用系統管理員開「命令提示字元」，輸入 sc query 驅動名稱 確認，再用 sc delete 驅動名稱 移除，重開機",
+                    "還要用的話，打開它確認沒有套用超頻、降壓、「AI 超頻」或效能模式",
                 ], "變更"));
 
         var crash = episodes.Where(e => e.Kind is EpisodeKind.BlueScreen or EpisodeKind.HardwareError or EpisodeKind.Freeze or EpisodeKind.PowerLoss)
             .OrderByDescending(e => e.BootTime).FirstOrDefault();
         if (crash is null) return;
         var at = crash.LastSeen ?? crash.BootTime;
-        var near = changes.Where(c => c.Time <= at && c.Time >= at.Date.AddDays(-4)).ToList();
+        // 可疑的排前面：會調整處理器的、直接存取硬體的驅動、其他驅動，最後才是一般更新
+        var near = changes.Where(c => c.Time <= at && c.Time >= at.Date.AddDays(-4))
+            .OrderBy(c => ChangeMark(c).Length > 0 ? 0 : c.Kind == "新的驅動程式" ? 1 : c.Kind == "安裝的程式" ? 2 : c.Kind == "新的服務" ? 3 : 4)
+            .ThenByDescending(c => c.Time).ToList();
         if (near.Count == 0)
         {
             f.Add(new Finding(Severity.Info, $"最近一次當機（{at:M/d HH:mm}）前 4 天沒有新裝的東西",
@@ -261,11 +293,11 @@ public static class Diagnosis
             return;
         }
         f.Add(new Finding(Severity.Info, $"最近一次當機（{at:M/d HH:mm}）前 4 天內的變更",
-            string.Join("\n", near.Take(15).Select(c => $"· {c.Time:M/d} {c.Kind}：{c.Name}" + (c.Detail.Length > 0 ? $"（{c.Detail}）" : "") + (TunesCpu(c.Name) ? "　← 會調整處理器設定" : ""))) +
+            string.Join("\n", near.Take(15).Select(c => "· " + ChangeLine(c))) +
             (near.Count > 15 ? $"\n⋯還有 {near.Count - 15} 項（完整清單在報告下方）" : ""),
-            "時間點最接近當機的變更，最值得懷疑；不一定是它造成的，但可能剛好觸發了原本就不穩的硬體。",
+            "時間點最接近當機的變更，最值得懷疑（可疑的排在最前面）；不一定是它造成的，但可能剛好觸發了原本就不穩的硬體。",
             [
-                "先移除或停用最可疑的一個（驅動、華碩／超頻工具優先），觀察一兩天",
+                "先移除或停用最可疑的一個（標了「←」的優先），觀察一兩天",
                 "Windows 更新可以在「設定 → Windows Update → 更新記錄 → 解除安裝更新」移除",
                 "不確定是哪個：做乾淨開機測試（msconfig 停用所有非 Microsoft 服務、工作管理員停用所有啟動程式），不當機就一半一半打開找出來",
             ], "變更"));

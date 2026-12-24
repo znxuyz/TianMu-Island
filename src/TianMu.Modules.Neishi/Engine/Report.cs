@@ -34,8 +34,7 @@ public static class Report
         sb.Append("## 最近 30 天的變更\n\n");
         if (changes.Count == 0) sb.Append("沒有讀到新安裝的程式、Windows 更新或新的驅動。\n");
         foreach (var ch in changes.Take(60))
-            sb.Append($"- {ch.Time.ToString("M/d", c)} {ch.Kind}：{ch.Name}" + (ch.Detail.Length > 0 ? $"（{ch.Detail}）" : "") +
-                      (Diagnosis.TunesCpu(ch.Name) ? "　← 會調整處理器設定" : "") + "\n");
+            sb.Append("- " + Diagnosis.ChangeLine(ch) + "\n");
         if (changes.Count > 60) sb.Append($"- ⋯還有 {changes.Count - 60} 項\n");
         sb.Append('\n');
 
