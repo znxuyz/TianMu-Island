@@ -120,6 +120,10 @@ internal static class Collector
                 s.Devices.Add(new Device(Str(o, "Name"), Str(o, "PNPClass"), Str(o, "Status"), (int)Num(o, "ConfigManagerErrorCode"), Str(o, "Manufacturer"), Str(o, "PNPDeviceID")));
         });
 
+        progress?.Report("列出最近安裝的程式與開機自動啟動…");
+        Try(s, "已安裝的程式", () => ReadInstalls(s), quiet: true);
+        Try(s, "開機自動啟動", () => ReadStartup(s), quiet: true);
+
         progress?.Report("讀取事件紀錄（最近 30 天）…");
         ReadEvents(s);
 
@@ -151,7 +155,8 @@ internal static class Collector
     // ═══════════════════════ 事件紀錄 ═══════════════════════
 
     private static readonly int[] SystemIds =
-        [41, 6008, 1074, 1001, 12, 13, 6005, 6006, 1, 17, 18, 19, 20, 46, 47, 7, 11, 51, 153, 55, 98, 137, 129, 4101, 14, 37, 2004, 161, 1101, 1102, 1201, 1202];
+        [41, 6008, 1074, 1001, 12, 13, 6005, 6006, 1, 17, 18, 19, 20, 46, 47, 7, 11, 51, 153, 55, 98, 137, 129, 4101, 14, 37, 2004, 161, 1101, 1102, 1201, 1202,
+         7045];   // 19 也是 Windows Update「安裝成功」；7045 是新裝了服務或驅動
 
     private static void ReadEvents(Snapshot s)
     {
@@ -279,6 +284,73 @@ internal static class Collector
         }
         catch (UnauthorizedAccessException) { s.Gaps.Add("當機傾印檔：需要系統管理員權限（按「完整檢測」）"); }
         catch (DirectoryNotFoundException) { }
+    }
+
+    // ═══════════════════════ 最近的變更 ═══════════════════════
+
+    private static void ReadInstalls(Snapshot s)
+    {
+        var since = s.TakenAt - Diagnosis.Window;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        (Microsoft.Win32.RegistryKey Root, string Path)[] places =
+        [
+            (Microsoft.Win32.Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (Microsoft.Win32.Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (Microsoft.Win32.Registry.CurrentUser, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+        ];
+        foreach (var (root, path) in places)
+        {
+            using var key = root.OpenSubKey(path);
+            if (key is null) continue;
+            foreach (var sub in key.GetSubKeyNames())
+            {
+                using var app = key.OpenSubKey(sub);
+                if (app?.GetValue("DisplayName") is not string name || name.Trim().Length == 0) continue;
+                if (ParseInstallDate(app.GetValue("InstallDate") as string) is not { } date || date < since.Date) continue;
+                if (!seen.Add(name)) continue;
+                string version = app.GetValue("DisplayVersion") as string ?? "";
+                string publisher = app.GetValue("Publisher") as string ?? "";
+                s.Installs.Add(new Change(date, "安裝的程式", name.Trim(), string.Join("，", new[] { version, publisher }.Where(x => x.Length > 0))));
+            }
+        }
+    }
+
+    /// <summary>登錄裡的安裝日期是「yyyyMMdd」（純邏輯，方便測試）。</summary>
+    public static DateTime? ParseInstallDate(string? text) =>
+        DateTime.TryParseExact(text?.Trim(), "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d : null;
+
+    private static void ReadStartup(Snapshot s)
+    {
+        (Microsoft.Win32.RegistryKey Root, string Path, string Where)[] runs =
+        [
+            (Microsoft.Win32.Registry.CurrentUser, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "目前使用者"),
+            (Microsoft.Win32.Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "所有使用者"),
+            (Microsoft.Win32.Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", "所有使用者"),
+        ];
+        foreach (var (root, path, where) in runs)
+        {
+            using var key = root.OpenSubKey(path);
+            if (key is null) continue;
+            foreach (var name in key.GetValueNames())
+                if (key.GetValue(name) is string cmd && cmd.Trim().Length > 0 && !DisabledInTaskManager(root, "Run", name) && !DisabledInTaskManager(root, "Run32", name))
+                    s.Startup.Add(new StartupItem(name, cmd.Trim(), where));
+        }
+        foreach (var (folder, where) in new[] { (Environment.SpecialFolder.Startup, "啟動資料夾"), (Environment.SpecialFolder.CommonStartup, "啟動資料夾（所有使用者）") })
+        {
+            string dir = Environment.GetFolderPath(folder);
+            if (dir.Length == 0 || !Directory.Exists(dir)) continue;
+            var root = folder == Environment.SpecialFolder.Startup ? Microsoft.Win32.Registry.CurrentUser : Microsoft.Win32.Registry.LocalMachine;
+            foreach (var file in Directory.EnumerateFiles(dir).Where(f => !f.EndsWith("desktop.ini", StringComparison.OrdinalIgnoreCase))
+                         .Where(f => !DisabledInTaskManager(root, "StartupFolder", Path.GetFileName(f))))
+                s.Startup.Add(new StartupItem(Path.GetFileNameWithoutExtension(file), file, where));
+        }
+    }
+
+    /// <summary>在工作管理員「啟動應用程式」裡被停用的項目（第一個位元組是奇數）就不列。</summary>
+    private static bool DisabledInTaskManager(Microsoft.Win32.RegistryKey root, string kind, string name)
+    {
+        using var key = root.OpenSubKey($@"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\{kind}");
+        return key?.GetValue(name) is byte[] { Length: > 0 } b && (b[0] & 1) == 1;
     }
 
     // ═══════════════════════ 小工具 ═══════════════════════

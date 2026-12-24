@@ -33,6 +33,12 @@ public sealed record CrashDump(string Path, DateTime Time, uint BugCheck, ulong[
 public sealed record DiskHealth(string Name, string Media, string Bus, double SizeGb, string Health, string Status,
     int? TemperatureC = null, int? WearPercent = null, long? ReadErrors = null, long? WriteErrors = null, long? PowerOnHours = null);
 
+/// <summary>最近的變更：新裝的程式、Windows 更新、新的服務或驅動。</summary>
+public sealed record Change(DateTime Time, string Kind, string Name, string Detail);
+
+/// <summary>開機會自動執行的程式。</summary>
+public sealed record StartupItem(string Name, string Command, string Where);
+
 public sealed record MemoryStick(string Slot, double SizeGb, int SpeedMhz, string Maker, string Part);
 
 public sealed record Gpu(string Name, string Driver, DateTime? DriverDate, double MemoryGb);
@@ -71,6 +77,10 @@ public sealed class Snapshot
     public List<Device> Devices { get; } = [];
     public List<double> ThermalC { get; } = [];
     public List<SysEvent> Events { get; } = [];
+
+    /// <summary>最近 30 天新裝的程式（從「已安裝的應用程式」清單讀的）。</summary>
+    public List<Change> Installs { get; } = [];
+    public List<StartupItem> Startup { get; } = [];
 
     /// <summary>事件紀錄有沒有讀到（讀不到就不能說「沒有發現問題」）。</summary>
     public bool EventsRead { get; set; } = true;

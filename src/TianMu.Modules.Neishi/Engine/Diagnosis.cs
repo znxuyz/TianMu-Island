@@ -205,6 +205,72 @@ public static class Diagnosis
         return string.Join("、", parts);
     }
 
+    // ═══════════════════════ 最近的變更 ═══════════════════════
+
+    /// <summary>最近 30 天的變更：新裝的程式、Windows 更新、新的服務或驅動，新的在前。</summary>
+    public static List<Change> RecentChanges(Snapshot s)
+    {
+        var list = new List<Change>(s.Installs);
+        foreach (var e in s.Events)
+        {
+            if (e.Id == 19 && e.Provider.Contains("WindowsUpdateClient", StringComparison.OrdinalIgnoreCase) && e.Get("updateTitle") is { Length: > 0 } title)
+                list.Add(new Change(e.Time, "Windows 更新", title, ""));
+            else if (e.Id == 7045 && e.Provider.Contains("Service Control Manager", StringComparison.OrdinalIgnoreCase) && e.Get("ServiceName") is { Length: > 0 } svc)
+            {
+                string image = e.Get("ImagePath");
+                bool driver = image.EndsWith(".sys", StringComparison.OrdinalIgnoreCase) || e.Get("ServiceType").Contains("kernel", StringComparison.OrdinalIgnoreCase);
+                list.Add(new Change(e.Time, driver ? "新的驅動程式" : "新的服務", svc, image));
+            }
+        }
+        return list.OrderByDescending(c => c.Time).ToList();
+    }
+
+    private static readonly string[] CpuTuners =
+        ["Ryzen Master", "Armoury Crate", "ArmouryCrate", "AI Suite", "AISuite", "ThrottleStop", "Process Lasso", "ClockTuner", "PBO2 Tuner",
+         "Intel XTU", "Extreme Tuning", "MSI Center", "Dragon Center", "Gigabyte Control Center", "EasyTune", "CPU-Tweaker"];
+
+    /// <summary>會調整處理器電壓、時脈或核心排程的軟體（裝了不一定有事，但會讓「預設設定」不再是預設）。</summary>
+    public static bool TunesCpu(string name) => CpuTuners.Any(k => name.Contains(k, StringComparison.OrdinalIgnoreCase));
+
+    private static void AddChangeFindings(List<Finding> f, Snapshot s, List<Episode> episodes)
+    {
+        var changes = RecentChanges(s);
+
+        var tuners = s.Installs.Where(c => TunesCpu(c.Name)).Select(c => c.Name)
+            .Concat(s.Startup.Where(x => TunesCpu(x.Name + " " + x.Command)).Select(x => $"{x.Name}（開機自動啟動）"))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (tuners.Count > 0)
+            f.Add(new Finding(Severity.Info, "有會調整處理器設定的軟體",
+                string.Join("\n", tuners.Select(t => "· " + t)),
+                "這類軟體可以改處理器的電壓、時脈或超頻設定，開機自動執行時會蓋過 BIOS 的預設值；處理器不穩時要先排除。",
+                [
+                    "打開它確認沒有套用超頻、降壓、「AI 超頻」或效能模式的設定檔",
+                    "測試期間先從工作管理員的「啟動應用程式」停用它，或暫時解除安裝",
+                ], "變更"));
+
+        var crash = episodes.Where(e => e.Kind is EpisodeKind.BlueScreen or EpisodeKind.HardwareError or EpisodeKind.Freeze or EpisodeKind.PowerLoss)
+            .OrderByDescending(e => e.BootTime).FirstOrDefault();
+        if (crash is null) return;
+        var at = crash.LastSeen ?? crash.BootTime;
+        var near = changes.Where(c => c.Time <= at && c.Time >= at.Date.AddDays(-4)).ToList();
+        if (near.Count == 0)
+        {
+            f.Add(new Finding(Severity.Info, $"最近一次當機（{at:M/d HH:mm}）前 4 天沒有新裝的東西",
+                "這段時間沒有新安裝的程式、Windows 更新或新的驅動，觸發點比較可能是設定被改過，或硬體本身變得更不穩。", "",
+                ["進 BIOS 確認 PBO、Curve Optimizer、AI 超頻沒有被打開", "看下方「開機自動啟動」有沒有不認得的程式"], "變更"));
+            return;
+        }
+        f.Add(new Finding(Severity.Info, $"最近一次當機（{at:M/d HH:mm}）前 4 天內的變更",
+            string.Join("\n", near.Take(15).Select(c => $"· {c.Time:M/d} {c.Kind}：{c.Name}" + (c.Detail.Length > 0 ? $"（{c.Detail}）" : "") + (TunesCpu(c.Name) ? "　← 會調整處理器設定" : ""))) +
+            (near.Count > 15 ? $"\n⋯還有 {near.Count - 15} 項（完整清單在報告下方）" : ""),
+            "時間點最接近當機的變更，最值得懷疑；不一定是它造成的，但可能剛好觸發了原本就不穩的硬體。",
+            [
+                "先移除或停用最可疑的一個（驅動、華碩／超頻工具優先），觀察一兩天",
+                "Windows 更新可以在「設定 → Windows Update → 更新記錄 → 解除安裝更新」移除",
+                "不確定是哪個：做乾淨開機測試（msconfig 停用所有非 Microsoft 服務、工作管理員停用所有啟動程式），不當機就一半一半打開找出來",
+            ], "變更"));
+    }
+
     /// <summary>好幾項建議一模一樣時，後面的改成「同上」，報告不用重複三次。</summary>
     public static List<Finding> CollapseRepeatedSteps(List<Finding> findings)
     {
@@ -237,6 +303,7 @@ public static class Diagnosis
         AddSystemFindings(findings, s, episodes);
         AddHardwareFindings(findings, s);
         AddSecurityFindings(findings, s);
+        AddChangeFindings(findings, s, episodes);
 
         if (!s.EventsRead)
             findings.Add(new Finding(Severity.Warning, "沒能讀取事件紀錄，無法判斷當機與關機的原因",

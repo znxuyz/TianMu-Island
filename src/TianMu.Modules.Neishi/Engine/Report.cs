@@ -30,6 +30,23 @@ public static class Report
                       (e.LastSeen is { } t && e.Kind is not (EpisodeKind.WindowsUpdate or EpisodeKind.PlannedByApp) ? $"（最後紀錄 {t.ToString("M/d HH:mm", c)}）" : "") + "\n");
         sb.Append('\n');
 
+        var changes = Diagnosis.RecentChanges(s);
+        sb.Append("## 最近 30 天的變更\n\n");
+        if (changes.Count == 0) sb.Append("沒有讀到新安裝的程式、Windows 更新或新的驅動。\n");
+        foreach (var ch in changes.Take(60))
+            sb.Append($"- {ch.Time.ToString("M/d", c)} {ch.Kind}：{ch.Name}" + (ch.Detail.Length > 0 ? $"（{ch.Detail}）" : "") +
+                      (Diagnosis.TunesCpu(ch.Name) ? "　← 會調整處理器設定" : "") + "\n");
+        if (changes.Count > 60) sb.Append($"- ⋯還有 {changes.Count - 60} 項\n");
+        sb.Append('\n');
+
+        if (s.Startup.Count > 0)
+        {
+            sb.Append("## 開機自動啟動\n\n");
+            foreach (var st in s.Startup)
+                sb.Append($"- {st.Name}（{st.Where}）" + (Diagnosis.TunesCpu(st.Name + " " + st.Command) ? "　← 會調整處理器設定" : "") + "\n");
+            sb.Append('\n');
+        }
+
         sb.Append("## 硬體\n\n");
         sb.Append($"- 電腦：{s.Computer}\n- 系統：{s.Os}\n");
         if (s.LastBoot is { } lb) sb.Append($"- 這次開機：{lb.ToString("yyyy/M/d HH:mm", c)}\n");

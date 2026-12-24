@@ -355,4 +355,34 @@ public class NeishiTests
         var text = Diagnosis.DailyCounts([t, t.AddHours(1), t.AddDays(1), t.AddDays(26)]);
         Assert.Equal("11/28 2、11/29 1、（11/30～12/23 沒有錯誤）、12/24 1", text);
     }
+
+    [Fact]
+    public void ChangesBeforeLatestCrashAreListed()
+    {
+        var s = new Snapshot { TakenAt = Now, EventsRead = true, Cpu = "AMD Ryzen 7 9800X3D" };
+        s.Installs.Add(new Change(Now.Date.AddDays(-2), "安裝的程式", "ASUS Armoury Crate", "6.1，ASUSTeK"));
+        s.Installs.Add(new Change(Now.Date.AddDays(-20), "安裝的程式", "Old App", ""));
+        s.Events.Add(E(Now.AddDays(-1), "Microsoft-Windows-WindowsUpdateClient", 19, ("updateTitle", "2026-12 累積更新")));
+        s.Events.Add(E(Now.AddHours(-30), "Service Control Manager", 7045, ("ServiceName", "NewDrv"), ("ImagePath", @"C:\Windows\System32\drivers\newdrv.sys")));
+        s.Events.Add(E(Now.AddMinutes(-5), "Microsoft-Windows-Kernel-Power", 41, ("BugcheckCode", "0")));
+        s.Events.Add(E(Now, "EventLog", 6005));
+
+        var findings = Diagnosis.Analyze(s);
+        var near = findings.First(f => f.Title.Contains("前 4 天內的變更"));
+        Assert.Contains("Armoury Crate", near.Detail);
+        Assert.Contains("會調整處理器設定", near.Detail);
+        Assert.Contains("Windows 更新：2026-12 累積更新", near.Detail);
+        Assert.Contains("新的驅動程式：NewDrv", near.Detail);
+        Assert.DoesNotContain("Old App", near.Detail);
+        Assert.Contains(findings, f => f.Title == "有會調整處理器設定的軟體");
+        Assert.Contains("## 最近 30 天的變更", Report.ToMarkdown(s, findings, Diagnosis.Episodes(s.Events, s.Dumps)));
+    }
+
+    [Fact]
+    public void InstallDateParses()
+    {
+        Assert.Equal(new DateTime(2026, 12, 22), Collector.ParseInstallDate("20261222"));
+        Assert.Null(Collector.ParseInstallDate("2026/12/22"));
+        Assert.Null(Collector.ParseInstallDate(null));
+    }
 }
